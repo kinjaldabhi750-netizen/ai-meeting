@@ -10,7 +10,6 @@
  <h2>Online Meeting - Guest</h2>
   <a href="/dashboard">Leave</a>
 </div>
-<!-- Yahi Online Meeting hai, Mobile se hi chalegi -->
-<iframe src="https://meet.jit.si/<%= meeting ? meeting.id : 'demo-meeting' %>" style="width:100%; height:calc(100vh - 50px); border:0;" allow="camera; microphone; fullscreen"></iframe>
+<iframe src="https://meet.jit.si/<%= meeting ? meeting.id : 'demo-meeting' %>#config.defaultLanguage=%22en%22" style="width:100%; height:calc(100vh - 50px); border:0;" allow="camera; microphone; fullscreen"></iframe>
 </body>
 </html>
