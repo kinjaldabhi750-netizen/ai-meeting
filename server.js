@@ -88,7 +88,6 @@ app.post('/api/meetings', async (req, res) => { try { const { title, date, time,
 app.put('/api/meetings/:id', async (req, res) => { try { const { title, date, time, type, link, location, emails, reminder, agenda, priority, description } = req.body; await pool.query(`UPDATE meeting_table SET title=$1, description=$2, agenda=$3, meeting_date=$4, meeting_time=$5, type=$6, location=$7, link=$8, emails=$9, reminder=$10, priority=$11 WHERE id=$12`, [title, description||'', agenda||'', date||null, time||null, type||'Online', location||'', link||'', emails||'', reminder||'', priority||'', req.params.id]); res.json({ success: true }); } catch(e){ res.status(500).json({ error: e.message }); } });
 app.delete('/api/meetings/:id', async (req, res) => { try { await pool.query(`DELETE FROM meeting_table WHERE id = $1`, [req.params.id]); res.json({ success: true }); } catch (err) { console.log(err); res.status(500).json({ error: err.message }); } });
 
-// ===== USER TO USER CHAT API =====
 app.get('/api/users', async (req,res)=>{
   try{
     const r = await pool.query(`SELECT id, first_name, last_name, email_id, department FROM users ORDER BY id ASC`);
@@ -97,7 +96,6 @@ app.get('/api/users', async (req,res)=>{
   }catch(e){ console.log(e); res.status(500).json({error:e.message}); }
 });
 
-// ===== USER EDIT API =====
 app.put('/api/users/:id', async (req,res)=>{
   try{
     const newName = (req.body.name || '').trim();
@@ -116,7 +114,6 @@ app.put('/api/users/:id', async (req,res)=>{
   }catch(e){ console.log(e); res.status(500).json({error:e.message}); }
 });
 
-// ===== USER DELETE API =====
 app.delete('/api/users/:id', async (req,res)=>{
   try{
     const old = await pool.query(`SELECT first_name, last_name FROM users WHERE id=$1`, [req.params.id]);
@@ -177,7 +174,6 @@ app.post('/api/private-messages', async (req,res)=>{
   }catch(e){ console.log(e); res.status(500).json({error:e.message}); }
 });
 
-// ===== MESSAGE EDIT API =====
 app.put('/api/private-messages/:id', async (req,res)=>{
   try{
     const message_text = (req.body.message_text || '').trim();
@@ -194,7 +190,6 @@ app.put('/api/private-messages/:id', async (req,res)=>{
   }catch(e){ console.log(e); res.status(500).json({error:e.message}); }
 });
 
-// ===== MESSAGE DELETE API =====
 app.delete('/api/private-messages/:id', async (req,res)=>{
   try{
     const sender_name = (req.body.sender_name || req.query.sender_name || '').trim();
@@ -219,5 +214,5 @@ app.get('/dashboard', (req, res) => {
   res.render('dashboard');
 });
 app.get('/logout', (req, res) => { res.redirect('/login'); });
-app.get('/join', (req, res) => { res.send(`<h1>Join Online Meeting</h1><p>Meeting link will come here.</p><a href="/">Back to Home</a>`); });
+app.get('/join', (req, res) => { res.render('meeting', { meeting: { id: 'ai-meeting-1-main-room' } }); });
 server.listen(PORT, () => { console.log(`Server running on port ${PORT}`); });
