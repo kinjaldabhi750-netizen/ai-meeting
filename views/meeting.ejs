@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Online Meeting</title>
+<style>body{margin:0; font-family:Arial;} .top{background:#1e2a5a; color:white; padding:12px; display:flex; justify-content:space-between; align-items:center;} .top a{color:white; text-decoration:none; background:red; padding:8px 15px; border-radius:8px;}</style>
+</head>
+<body>
+<div class="top">
+ <h2>Online Meeting - Guest</h2>
+  <a href="/dashboard">Leave</a>
+</div>
+<!-- Yahi Online Meeting hai, Mobile se hi chalegi -->
+<iframe src="https://meet.jit.si/<%= meeting ? meeting.id : 'demo-meeting' %>" style="width:100%; height:calc(100vh - 50px); border:0;" allow="camera; microphone; fullscreen"></iframe>
+</body>
+</html>

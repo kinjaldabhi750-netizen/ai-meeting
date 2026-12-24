@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Edit Meeting</title>
+<style>
+  body{ font-family: Arial; background:#f2f2f2; display:flex; justify-content:center; padding-top:30px; }
+  .box{ background:white; padding:25px; border-radius:12px; width:420px; box-shadow:0 4px 12px rgba(0,0,0,0.1); }
+  h2{ text-align:center; }
+  label{ font-size:14px; font-weight:bold; }
+  input, select, textarea{ width:100%; padding:10px; margin:6px 0 12px 0; border:1px solid #ccc; border-radius:8px; box-sizing:border-box; }
+  .btns{ display:flex; gap:10px; }
+  .save{ flex:1; background:#4CAF50; color:white; border:none; padding:11px; border-radius:8px; cursor:pointer; }
+  .back{ flex:1; background:#ddd; color:black; text-align:center; text-decoration:none; padding:11px; border-radius:8px; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h2> Edit Meeting</h2>
+  <form method="POST" action="/edit/<%= meeting.id %>">
+    <label>Meeting Title</label>
+    <input name="title" value="<%= meeting.title %>" required>
+    <label>Date</label>
+    <input name="date" type="date" value="<%= meeting.date %>" required>
+    <label>Time</label>
+    <input name="time" type="time" value="<%= meeting.time %>" required>
+    <label>Location / Meet Link</label>
+    <input name="location" value="<%= meeting.location %>">
+    <label>Attendees</label>
+    <input name="attendees" value="<%= meeting.attendees %>">
+    <label>Description</label>
+    <textarea name="description"><%= meeting.description %></textarea>
+    <label>Status</label>
+    <select name="status">
+      <option value="Upcoming" <%= meeting.status==='Upcoming'?'selected':'' %>>Upcoming</option>
+      <option value="Completed" <%= meeting.status==='Completed'?'selected':'' %>>Completed</option>
+      <option value="Cancelled" <%= meeting.status==='Cancelled'?'selected':'' %>>Cancelled</option>
+    </select>
+    <div class="btns">
+      <button class="save" type="submit">Save</button>
+      <a class="back" href="/dashboard">⬅ Go Back</a>
+    </div>
+  </form>
+</div>
+</body>
+</html>
