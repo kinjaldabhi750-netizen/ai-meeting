@@ -11,6 +11,8 @@ const app = express();
 const server = http.createServer(app);
 const io = new Server(server);
 
+app.set('view engine', 'ejs');
+app.set('views', path.join(__dirname, 'views'));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(session({ secret: 'ai-meeting-secret', resave: false, saveUninitialized: false }));
@@ -49,9 +51,10 @@ async function setupDB() {
 setupDB().catch(e => console.log('DB Error:', e.message));
 
 // Pages
-app.get('/', (req,res)=> req.session.user ? res.sendFile(path.join(__dirname,'public','index.html')) : res.redirect('/login'));
-app.get('/login', (req,res)=> res.sendFile(path.join(__dirname,'public','login.html')));
-app.get('/register', (req,res)=> res.sendFile(path.join(__dirname,'public','register.html')));
+app.get('/', (req,res)=> req.session.user ? res.render('dashboard',{user:req.session.user}) : res.redirect('/login'));
+app.get('/dashboard', (req,res)=> req.session.user ? res.render('dashboard',{user:req.session.user}) : res.redirect('/login'));
+app.get('/login', (req,res)=> res.render('login'));
+app.get('/register', (req,res)=> res.render('register'));
 app.get('/logout', (req,res)=> req.session.destroy(()=>res.redirect('/login')));
 
 // OTP
@@ -197,4 +200,4 @@ io.on('connection', socket=>{
 });
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, ()=> console.log('Server running on http://localhost:'+PORT));
+server.listen(PORT, ()=> console.log('Server running on port '+PORT));
