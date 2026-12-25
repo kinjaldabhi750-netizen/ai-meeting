@@ -14,7 +14,7 @@
   input { width:100%; box-sizing:border-box; padding:14px; border-radius:10px;
           border:1px solid #2b3a57; background:#16223c; color:#fff; font-size:16px; }
   .row { display:flex; gap:10px; margin-top:10px; }
-  .row input { flex:1; }
+  .row input { flex:1; min-width:0; }
   button { padding:14px 18px; border:0; border-radius:10px; background:#2563eb;
            color:#fff; font-size:16px; font-weight:bold; cursor:pointer; }
   button:disabled { background:#334155; cursor:not-allowed; }
@@ -50,7 +50,7 @@
 
   <button id="registerBtn" onclick="register()" disabled>Register</button>
   <p id="msg"></p>
-  <p style="text-align:center">Already have an account? <a href="#">Login</a></p>
+  <p style="text-align:center">Already have an account? <a href="/login">Login</a></p>
 </div>
 
 <script>
@@ -63,32 +63,47 @@ async function post(url, data) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(data)
   });
-  return r.json();
+  const text = await r.text();
+  try { return JSON.parse(text); }
+  catch { return { ok:false, msg:'Server error. Please try again.' }; }
 }
 
 async function sendOtp() {
+  const email = $('email').value.trim();
+  if (!email.includes('@')) { show('Please enter a valid email first.'); return; }
   $('sendBtn').disabled = true;
-  const r = await post('/send-otp', { email: $('email').value });
-  show(r.msg);
-  setTimeout(() => $('sendBtn').disabled = false, 30000);
+  show('Sending OTP...');
+  try {
+    const r = await post('/send-otp', { email });
+    show(r.msg || 'OTP sent. Check your email.');
+    if (r.ok) setTimeout(() => $('sendBtn').disabled = false, 30000);
+    else $('sendBtn').disabled = false;
+  } catch {
+    show('Could not connect to server. Please try again.');
+    $('sendBtn').disabled = false;
+  }
 }
 
 async function verifyOtp() {
-  const r = await post('/verify-otp', { email: $('email').value, otp: $('otp').value });
-  show(r.msg);
-  if (r.ok) $('registerBtn').disabled = false;
+  try {
+    const r = await post('/verify-otp', { email: $('email').value.trim(), otp: $('otp').value.trim() });
+    show(r.msg || '');
+    if (r.ok) $('registerBtn').disabled = false;
+  } catch { show('Could not connect to server. Please try again.'); }
 }
 
 async function register() {
-  const r = await post('/register', {
-    name: $('name').value,
-    email: $('email').value,
-    mobile: $('mobile').value,
-    password: $('password').value,
-    confirmPassword: $('confirmPassword').value
-  });
-  show(r.msg);
-  if (r.ok) $('registerBtn').disabled = true;
+  try {
+    const r = await post('/register', {
+      name: $('name').value.trim(),
+      email: $('email').value.trim(),
+      mobile: $('mobile').value.trim(),
+      password: $('password').value,
+      confirmPassword: $('confirmPassword').value
+    });
+    show(r.msg || '');
+    if (r.ok) $('registerBtn').disabled = true;
+  } catch { show('Could not connect to server. Please try again.'); }
 }
 </script>
 </body>
