@@ -5,7 +5,9 @@ app.use(express.json());
 
 const users = {};   // email -> {name, pass}
 const otps = {};    // email -> {otp, time, name, pass}
+const resets = {};  // email -> {otp, time}
 const hash = p => crypto.createHash("sha256").update(p).digest("hex");
+const makeOtp = () => Math.floor(100000 + Math.random() * 900000).toString();
 
 async function sendOTP(email, otp) {
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
@@ -29,7 +31,7 @@ app.post("/send-otp", async (req, res) => {
     const { name, email, password } = req.body;
     if (!name || !email || !password) return res.json({ ok:false, msg:"Please fill all fields" });
     if (users[email]) return res.json({ ok:false, msg:"This email is already registered. Please login." });
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = makeOtp();
     otps[email] = { otp, time: Date.now(), name, pass: hash(password) };
     await sendOTP(email, otp);
     res.json({ ok:true, msg:"OTP sent. Please check your email." });
@@ -57,6 +59,33 @@ app.post("/login", (req, res) => {
   res.json({ ok:true, msg:"Welcome " + u.name });
 });
 
+app.post("/forgot-otp", async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) return res.json({ ok:false, msg:"Please enter your email" });
+    if (!users[email]) return res.json({ ok:false, msg:"No account found with this email" });
+    const otp = makeOtp();
+    resets[email] = { otp, time: Date.now() };
+    await sendOTP(email, otp);
+    res.json({ ok:true, msg:"OTP sent. Please check your email." });
+  } catch (e) {
+    console.log("OTP error:", e.message);
+    res.json({ ok:false, msg:"OTP could not be sent. Please try again." });
+  }
+});
+
+app.post("/reset-password", (req, res) => {
+  const { email, otp, password } = req.body;
+  const data = resets[email];
+  if (!data) return res.json({ ok:false, msg:"Please request an OTP first" });
+  if (Date.now() - data.time > 5 * 60 * 1000) return res.json({ ok:false, msg:"OTP expired. Please request a new one." });
+  if (data.otp !== otp) return res.json({ ok:false, msg:"Wrong OTP" });
+  if (!password) return res.json({ ok:false, msg:"Please enter a new password" });
+  users[email].pass = hash(password);
+  delete resets[email];
+  res.json({ ok:true, msg:"Password changed. Now please login." });
+});
+
 app.get("/", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI Meeting Assistant</title>
@@ -74,44 +103,74 @@ a{color:#80d8ff;cursor:pointer}
 <input id="name" placeholder="Full Name">
 <input id="email" type="email" placeholder="Email">
 <input id="password" type="password" placeholder="Password">
-<button id="mainBtn" onclick="sendOtp()">Send OTP</button>
+<button id="mainBtn" onclick="mainAction()">Send OTP</button>
 <div id="otpBox" style="display:none">
 <input id="otp" placeholder="Enter 6-digit OTP">
-<button onclick="verifyOtp()">Verify OTP</button>
+<button id="otpBtn" onclick="otpAction()">Verify OTP</button>
 </div>
 <p id="msg"></p>
 <p id="switch">Already have an account? <a onclick="showLogin()">Login</a></p>
+<p id="forgot" style="display:none"><a onclick="showForgot()">Forgot Password?</a></p>
 </div>
 <script>
 let mode="signup";
 const v=id=>document.getElementById(id).value.trim();
 const say=t=>document.getElementById("msg").innerText=t;
+const el=id=>document.getElementById(id);
 async function post(url,data){
   const r=await fetch(url,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
   return r.json();
 }
-async function sendOtp(){
+async function mainAction(){
   if(mode==="login"){
     const d=await post("/login",{email:v("email"),password:v("password")});
     say(d.msg); return;
   }
+  if(mode==="forgot"){
+    say("Sending OTP, please wait...");
+    const d=await post("/forgot-otp",{email:v("email")});
+    say(d.msg);
+    if(d.ok){ el("otpBox").style.display="block"; el("password").style.display="block"; el("password").placeholder="New Password"; }
+    return;
+  }
   say("Sending OTP, please wait...");
   const d=await post("/send-otp",{name:v("name"),email:v("email"),password:v("password")});
   say(d.msg);
-  if(d.ok) document.getElementById("otpBox").style.display="block";
+  if(d.ok) el("otpBox").style.display="block";
 }
-async function verifyOtp(){
+async function otpAction(){
+  if(mode==="forgot"){
+    const d=await post("/reset-password",{email:v("email"),otp:v("otp"),password:v("password")});
+    say(d.msg);
+    if(d.ok) showLogin();
+    return;
+  }
   const d=await post("/verify-otp",{email:v("email"),otp:v("otp")});
   say(d.msg);
   if(d.ok) showLogin();
 }
 function showLogin(){
   mode="login";
-  document.getElementById("title").innerText="Login";
-  document.getElementById("name").style.display="none";
-  document.getElementById("otpBox").style.display="none";
-  document.getElementById("mainBtn").innerText="Login";
-  document.getElementById("switch").innerHTML='New user? <a onclick="location.reload()">Create Account</a>';
+  el("title").innerText="Login";
+  el("name").style.display="none";
+  el("otpBox").style.display="none";
+  el("password").style.display="block";
+  el("password").placeholder="Password";
+  el("mainBtn").innerText="Login";
+  el("switch").innerHTML='New user? <a onclick="location.reload()">Create Account</a>';
+  el("forgot").style.display="block";
+}
+function showForgot(){
+  mode="forgot";
+  el("title").innerText="Forgot Password";
+  el("name").style.display="none";
+  el("otpBox").style.display="none";
+  el("password").style.display="none";
+  el("otpBtn").innerText="Change Password";
+  el("mainBtn").innerText="Send OTP";
+  el("switch").innerHTML='Remember your password? <a onclick="showLogin()">Login</a>';
+  el("forgot").style.display="none";
+  say("");
 }
 </script></body></html>`));
 
