@@ -1,13 +1,30 @@
 const express = require("express");
 const crypto = require("crypto");
+const { Pool } = require("pg");
 const app = express();
 app.use(express.json());
 
-const users = {};   // email -> {name, pass}
-const otps = {};    // email -> {otp, time, name, pass}
-const resets = {};  // email -> {otp, time}
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: { rejectUnauthorized: false }
+});
+
+pool.query(`CREATE TABLE IF NOT EXISTS app_users (
+  id SERIAL PRIMARY KEY,
+  name TEXT,
+  email TEXT UNIQUE,
+  password TEXT
+)`).then(() => console.log("Database ready"))
+  .catch(e => console.log("Database error:", e.message));
+
+const otps = {};
+const resets = {};
 const hash = p => crypto.createHash("sha256").update(p).digest("hex");
 const makeOtp = () => Math.floor(100000 + Math.random() * 900000).toString();
+const findUser = async email => {
+  const r = await pool.query("SELECT * FROM app_users WHERE email=$1", [email]);
+  return r.rows[0];
+};
 
 async function sendOTP(email, otp) {
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
@@ -30,7 +47,7 @@ app.post("/send-otp", async (req, res) => {
   try {
     const { name, email, password } = req.body;
     if (!name || !email || !password) return res.json({ ok:false, msg:"Please fill all fields" });
-    if (users[email]) return res.json({ ok:false, msg:"This email is already registered. Please login." });
+    if (await findUser(email)) return res.json({ ok:false, msg:"This email is already registered. Please login." });
     const otp = makeOtp();
     otps[email] = { otp, time: Date.now(), name, pass: hash(password) };
     await sendOTP(email, otp);
@@ -41,29 +58,39 @@ app.post("/send-otp", async (req, res) => {
   }
 });
 
-app.post("/verify-otp", (req, res) => {
-  const { email, otp } = req.body;
-  const data = otps[email];
-  if (!data) return res.json({ ok:false, msg:"Please request an OTP first" });
-  if (Date.now() - data.time > 5 * 60 * 1000) return res.json({ ok:false, msg:"OTP expired. Please request a new one." });
-  if (data.otp !== otp) return res.json({ ok:false, msg:"Wrong OTP" });
-  users[email] = { name: data.name, pass: data.pass };
-  delete otps[email];
-  res.json({ ok:true, msg:"Account created. Now please login." });
+app.post("/verify-otp", async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+    const data = otps[email];
+    if (!data) return res.json({ ok:false, msg:"Please request an OTP first" });
+    if (Date.now() - data.time > 5 * 60 * 1000) return res.json({ ok:false, msg:"OTP expired. Please request a new one." });
+    if (data.otp !== otp) return res.json({ ok:false, msg:"Wrong OTP" });
+    await pool.query("INSERT INTO app_users (name, email, password) VALUES ($1,$2,$3)",
+      [data.name, email, data.pass]);
+    delete otps[email];
+    res.json({ ok:true, msg:"Account created. Now please login." });
+  } catch (e) {
+    console.log("Save error:", e.message);
+    res.json({ ok:false, msg:"Account could not be saved. Please try again." });
+  }
 });
 
-app.post("/login", (req, res) => {
-  const { email, password } = req.body;
-  const u = users[email];
-  if (!u || u.pass !== hash(password || "")) return res.json({ ok:false, msg:"Wrong email or password" });
-  res.json({ ok:true, msg:"Welcome " + u.name });
+app.post("/login", async (req, res) => {
+  try {
+    const { email, password } = req.body;
+    const u = await findUser(email);
+    if (!u || u.password !== hash(password || "")) return res.json({ ok:false, msg:"Wrong email or password" });
+    res.json({ ok:true, msg:"Welcome " + u.name });
+  } catch (e) {
+    res.json({ ok:false, msg:"Login failed. Please try again." });
+  }
 });
 
 app.post("/forgot-otp", async (req, res) => {
   try {
     const { email } = req.body;
     if (!email) return res.json({ ok:false, msg:"Please enter your email" });
-    if (!users[email]) return res.json({ ok:false, msg:"No account found with this email" });
+    if (!(await findUser(email))) return res.json({ ok:false, msg:"No account found with this email" });
     const otp = makeOtp();
     resets[email] = { otp, time: Date.now() };
     await sendOTP(email, otp);
@@ -74,16 +101,20 @@ app.post("/forgot-otp", async (req, res) => {
   }
 });
 
-app.post("/reset-password", (req, res) => {
-  const { email, otp, password } = req.body;
-  const data = resets[email];
-  if (!data) return res.json({ ok:false, msg:"Please request an OTP first" });
-  if (Date.now() - data.time > 5 * 60 * 1000) return res.json({ ok:false, msg:"OTP expired. Please request a new one." });
-  if (data.otp !== otp) return res.json({ ok:false, msg:"Wrong OTP" });
-  if (!password) return res.json({ ok:false, msg:"Please enter a new password" });
-  users[email].pass = hash(password);
-  delete resets[email];
-  res.json({ ok:true, msg:"Password changed. Now please login." });
+app.post("/reset-password", async (req, res) => {
+  try {
+    const { email, otp, password } = req.body;
+    const data = resets[email];
+    if (!data) return res.json({ ok:false, msg:"Please request an OTP first" });
+    if (Date.now() - data.time > 5 * 60 * 1000) return res.json({ ok:false, msg:"OTP expired. Please request a new one." });
+    if (data.otp !== otp) return res.json({ ok:false, msg:"Wrong OTP" });
+    if (!password) return res.json({ ok:false, msg:"Please enter a new password" });
+    await pool.query("UPDATE app_users SET password=$1 WHERE email=$2", [hash(password), email]);
+    delete resets[email];
+    res.json({ ok:true, msg:"Password changed. Now please login." });
+  } catch (e) {
+    res.json({ ok:false, msg:"Password could not be changed." });
+  }
 });
 
 app.get("/", (req, res) => res.send(`<!DOCTYPE html>
