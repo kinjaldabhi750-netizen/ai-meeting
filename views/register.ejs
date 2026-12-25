@@ -1,100 +1,94 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<title>Register - AI Meeting System</title>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Create Account</title>
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:Arial;background:#0f172a;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
-.box{background:white;width:100%;max-width:430px;padding:35px;border-radius:14px;box-shadow:0 10px 30px rgba(0,0,0,.4)}
-h1{text-align:center;color:#172554;margin:0}h2{text-align:center;margin:25px 0}
-label{font-weight:bold;font-size:14px}input{width:100%;padding:13px;margin:7px 0 16px;border:1px solid #cbd5e1;border-radius:7px;font-size:15px}
-button{width:100%;padding:14px;border:0;border-radius:7px;background:#2563eb;color:white;font-size:16px;cursor:pointer}
-button:disabled{background:#94a3b8;cursor:not-allowed}
-.row{display:flex;gap:8px}.row input{flex:1}.row button{width:130px;height:48px;margin-top:7px;font-size:14px}
-#otpBox{display:none}.msg{text-align:center;margin:12px 0;font-weight:bold}.ok{color:#16a34a}.err{color:#dc2626}
-p{text-align:center}a{color:#2563eb;text-decoration:none;font-weight:bold}
+  body { margin:0; font-family: Arial, sans-serif; background:#0d1526; color:#fff;
+         display:flex; justify-content:center; padding:30px 15px; }
+  .card { width:100%; max-width:420px; }
+  h1 { text-align:center; margin-bottom:5px; }
+  p.sub { text-align:center; color:#9fb0c9; margin-top:0; }
+  label { display:block; margin:18px 0 6px; font-weight:bold; }
+  input { width:100%; box-sizing:border-box; padding:14px; border-radius:10px;
+          border:1px solid #2b3a57; background:#16223c; color:#fff; font-size:16px; }
+  .row { display:flex; gap:10px; margin-top:10px; }
+  .row input { flex:1; }
+  button { padding:14px 18px; border:0; border-radius:10px; background:#2563eb;
+           color:#fff; font-size:16px; font-weight:bold; cursor:pointer; }
+  button:disabled { background:#334155; cursor:not-allowed; }
+  #registerBtn { width:100%; margin-top:25px; padding:16px; }
+  #msg { text-align:center; min-height:22px; color:#fbbf24; }
+  a { color:#60a5fa; }
 </style>
 </head>
 <body>
-<div class="box">
-<h1>AI Meeting System</h1>
-<h2>Create Account</h2>
+<div class="card">
+  <h1>Create Account</h1>
+  <p class="sub">Join us and start your journey</p>
 
-<label>Full Name</label>
-<input id="name" placeholder="Enter Full Name">
+  <label>Full Name</label>
+  <input id="name" placeholder="Enter your full name">
 
-<label>Email Address</label>
-<input id="email" type="email" placeholder="Enter Email">
+  <label>Email Address</label>
+  <input id="email" type="email" placeholder="Enter your email">
+  <div class="row">
+    <input id="otp" placeholder="Enter OTP" maxlength="6" inputmode="numeric">
+    <button type="button" id="sendBtn" onclick="sendOtp()">Send OTP</button>
+    <button type="button" onclick="verifyOtp()">Verify</button>
+  </div>
 
-<label>Password</label>
-<input id="password" type="password" placeholder="Enter Password">
+  <label>Mobile Number</label>
+  <input id="mobile" placeholder="Enter 10-digit mobile number" maxlength="10" inputmode="numeric">
 
-<label>Mobile Number</label>
-<div class="row">
-<input id="mobile" type="tel" maxlength="10" placeholder="Enter 10 digit mobile number">
-<button type="button" id="sendBtn" onclick="sendOTP()">Send OTP</button>
-</div>
+  <label>Password</label>
+  <input id="password" type="password" placeholder="Create a password">
 
-<div id="otpBox">
-<label>Enter OTP</label>
-<div class="row">
-<input id="otp" type="tel" maxlength="6" placeholder="Enter 6 digit OTP">
-<button type="button" style="background:#16a34a" onclick="verifyOTP()">Verify OTP</button>
-</div>
-</div>
+  <label>Confirm Password</label>
+  <input id="confirmPassword" type="password" placeholder="Confirm your password">
 
-<div id="msg" class="msg"></div>
-<button id="registerBtn" onclick="registerUser()" disabled>Register</button>
-<p>Already have an account? <a href="/login">Login</a></p>
+  <button id="registerBtn" onclick="register()" disabled>Register</button>
+  <p id="msg"></p>
+  <p style="text-align:center">Already have an account? <a href="#">Login</a></p>
 </div>
 
 <script>
-const $=id=>document.getElementById(id);
-let otpVerified=false, verifiedMobile='';
+const $ = id => document.getElementById(id);
+const show = t => $('msg').innerText = t;
 
-function showMsg(text,ok){ $('msg').innerText=text; $('msg').className='msg '+(ok?'ok':'err'); }
+async function post(url, data) {
+  const r = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(data)
+  });
+  return r.json();
+}
 
-async function sendOTP(){
-  const mobile=$('mobile').value.trim();
-  if(!/^[6-9]\d{9}$/.test(mobile)) return showMsg('Please enter a valid 10 digit mobile number',false);
-  $('sendBtn').disabled=true; $('sendBtn').innerText='Sending...';
-  try{
-    const r=await fetch('/api/send-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mobile})});
-    const d=await r.json();
-    if(!d.success){ showMsg(d.error||'OTP could not be sent',false); }
-    else{ $('otpBox').style.display='block'; showMsg('OTP sent to your mobile number',true); startTimer(); return; }
-  }catch(e){ showMsg('Could not connect to the server',false); }
-  $('sendBtn').disabled=false; $('sendBtn').innerText='Send OTP';
+async function sendOtp() {
+  $('sendBtn').disabled = true;
+  const r = await post('/send-otp', { email: $('email').value });
+  show(r.msg);
+  setTimeout(() => $('sendBtn').disabled = false, 30000);
 }
-function startTimer(){
-  let sec=30; $('sendBtn').disabled=true;
-  const t=setInterval(()=>{ $('sendBtn').innerText='Resend '+sec+'s'; sec--;
-    if(sec<0){clearInterval(t);$('sendBtn').disabled=false;$('sendBtn').innerText='Resend OTP';} },1000);
+
+async function verifyOtp() {
+  const r = await post('/verify-otp', { email: $('email').value, otp: $('otp').value });
+  show(r.msg);
+  if (r.ok) $('registerBtn').disabled = false;
 }
-async function verifyOTP(){
-  const mobile=$('mobile').value.trim(), otp=$('otp').value.trim();
-  if(otp.length!==6) return showMsg('Please enter the 6 digit OTP',false);
-  try{
-    const r=await fetch('/api/verify-otp',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mobile,otp})});
-    const d=await r.json();
-    if(!d.success) return showMsg(d.error||'Invalid OTP',false);
-    otpVerified=true; verifiedMobile=mobile;
-    $('mobile').disabled=true; $('otp').disabled=true; $('sendBtn').disabled=true;
-    $('registerBtn').disabled=false;
-    showMsg('Mobile number verified. Now click Register',true);
-  }catch(e){ showMsg('Could not connect to the server',false); }
-}
-async function registerUser(){
-  const name=$('name').value.trim(), email=$('email').value.trim(), password=$('password').value, mobile=verifiedMobile;
-  if(!name||!email||!password) return showMsg('Please fill all details',false);
-  if(!otpVerified) return showMsg('Please verify OTP first',false);
-  try{
-    const r=await fetch('/api/register',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,email,password,mobile})});
-    const d=await r.json();
-    if(!d.success) return showMsg(d.error||'Registration failed',false);
-    alert('Account created successfully! Please login');
-    window.location.href='/login';
-  }catch(e){ showMsg('Could not connect to the server',false); }
+
+async function register() {
+  const r = await post('/register', {
+    name: $('name').value,
+    email: $('email').value,
+    mobile: $('mobile').value,
+    password: $('password').value,
+    confirmPassword: $('confirmPassword').value
+  });
+  show(r.msg);
+  if (r.ok) $('registerBtn').disabled = true;
 }
 </script>
 </body>
