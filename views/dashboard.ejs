@@ -10,637 +10,99 @@
 <div class="sidebar"><h2>AI Meeting System</h2><button onclick="toggleDarkMode()" id="darkBtn" style="background:#111827;width:100%;margin-bottom:10px">Dark Mode</button><a href="#" onclick="showPage('dashboard')">Dashboard</a><a href="#" onclick="showPage('schedule')">Schedule Meeting</a><a href="#" onclick="showPage('meetings')">All Meetings</a><a href="#" onclick="showPage('calendar')">Calendar View</a><a href="#" onclick="showPage('userchat')">User Chat</a><a href="#" onclick="showPage('participants')">Participants</a><a href="#" onclick="showPage('attendance')">Attendance</a><a href="#" onclick="showPage('tasks')">Action Items</a><a href="#" onclick="showPage('minutes')">Meeting Minutes</a><a href="#" onclick="showPage('documents')">Document Upload</a><a href="#" onclick="showPage('summary')">Meeting Summary</a><a href="#" onclick="showPage('settings')">Settings</a><a href="/logout">Logout</a></div>
 <div class="main">
 <div id="reminderBox" style="display:none;background:#fef3c7;color:#111;border:1px solid #f59e0b;padding:15px;border-radius:10px;margin-bottom:15px"></div>
-<section id="dashboard" class="section active"><div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:10px"><div><h2 style="margin:8px 0 2px">Welcome, Aexocorp Consulting</h2></div><button onclick="showNotifications()" style="background:white;color:#111;border:1px solid #ddd;position:relative;padding:10px 16px">Notifications<span id="bellCount" style="position:absolute;top:-8px;right:-8px;background:#dc2626;color:white;font-size:12px;padding:2px 7px;border-radius:20px;display:none">0</span></button></div><div id="notificationBox" style="display:none;background:#fef3c7;color:#111;padding:15px;border-radius:10px;margin:15px 0"></div><br><div class="cards"><div class="card"><h3>Total Meetings</h3><h2 id="totalMeetings">0</h2></div><div class="card" style="background:#dcfce7;color:#111"><h3>Completed Meetings</h3><h2 id="completedMeetings">0</h2><p style="margin:0;font-size:13px">Pending: <b id="pendingMeetings">0</b></p></div><div class="card"><h3>Participants</h3><h2 id="totalParticipants">0</h2></div><div class="card"><h3>Documents</h3><h2 id="totalDocuments">0</h2></div><div class="card"><h3>Pending Tasks</h3><h2 id="totalTasks">0</h2></div></div><br><button onclick="showPage('schedule')">+ Schedule New Meeting</button> <button onclick="exportExcel()" style="background:#16a34a">Export Excel</button> <button onclick="printReport()" style="background:#7c3aed">Print Report</button><br><br><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:15px;margin-bottom:15px"><div style="background:#dcfce7;color:#111;padding:20px;border-radius:10px"><h3 style="margin-top:0">Today's Meetings</h3><div id="todayList"></div></div><div style="background:#dbeafe;color:#111;padding:20px;border-radius:10px"><h3 style="margin-top:0">Upcoming Meetings</h3><div id="upcomingList"></div></div></div><div style="background:#f8fafc;color:#111;padding:20px;border-radius:10px;margin-bottom:15px"><h3>Meeting Chart</h3><div id="chartBox"></div></div></section>
-<section id="schedule" class="section"><h1 id="scheduleTitle">Schedule Meeting</h1><form id="meetingForm"><label>Meeting Title</label><input id="title" required><label>Meeting Date</label><input type="date" id="date" required><label>Meeting Time</label><input type="time" id="time" required><label>Meeting Type</label><select id="type" onchange="changeType()"><option>Online</option><option>Offline</option></select><div id="onlineBox"><label>Meeting Link</label><input id="link" placeholder="Enter meeting link"></div><label>Meeting Location</label><input id="location" placeholder="Enter meeting address"><button type="button" onclick="getLocation()">Get Current Location</button><p id="locationMessage"></p><label>Participants Email</label><textarea id="emails" placeholder="Enter participant emails"></textarea><label>Reminder</label><select id="reminder"><option>5 Minutes Before</option><option>15 Minutes Before</option><option>30 Minutes Before</option><option>1 Hour Before</option></select><label>Agenda</label><textarea id="agenda" style="min-height:120px"></textarea><button type="button" onclick="generateAgenda()" style="background:#7c3aed;margin-bottom:15px">Generate AI Agenda</button><label>Priority</label><select id="priority"><option>High</option><option>Medium</option><option>Low</option></select><label>Description</label><textarea id="description"></textarea><button type="submit" id="meetingSubmitBtn">Schedule Meeting</button> <button type="button" id="cancelEditBtn" onclick="cancelEdit()" style="background:#64748b;display:none">Cancel Edit</button></form></section>
-<section id="meetings" class="section"><h1>All Meetings</h1><button onclick="exportExcel()" style="background:#16a34a;margin-bottom:10px">Export Excel</button> <button onclick="printReport()" style="background:#7c3aed;margin-bottom:10px">Print Report</button><input id="searchMeeting" placeholder="Search Meeting by Title, Date, Type, Location..." oninput="displayMeetings()"><div class="table-wrap"><table><thead><tr><th>Title</th><th>Date</th><th>Time</th><th>Type</th><th>Location</th><th>Status</th><th>Action</th></tr></thead><tbody id="meetingList"></tbody></table></div></section>
-<section id="calendar" class="section"><h1>Calendar View</h1><p>All meetings date wise. Today meeting will be highlighted.</p><div id="calendarList"></div></section>
-<section id="userchat" class="section"><h1>User to User Chat</h1><label>Your Name</label><input id="myName" placeholder="Enter Your Name" autocomplete="off" oninput="localStorage.setItem('myName',this.value);joinMyRoom();renderUserList()"><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="newChatUser" placeholder="Add User Name for Chat" autocomplete="off" style="flex:1;margin:0"><button onclick="addChatUser()" style="background:#16a34a">Add User</button></div><br><div style="display:flex;gap:15px;flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:220px;border:1px solid #ddd;border-radius:10px;overflow:hidden"><div style="background:#075E54;color:white;padding:12px;font-weight:bold">Users - Click User to Chat</div><input id="searchUser" placeholder="Search User..." autocomplete="off" oninput="renderUserList()" style="margin:0;border:0;border-bottom:1px solid #ddd;border-radius:0"><div id="userList" style="max-height:420px;overflow-y:auto"></div></div><div style="flex:2;min-width:280px;border:1px solid #ddd;border-radius:10px;overflow:hidden"><div id="privateChatHeader" style="background:#075E54;color:white;padding:12px;font-weight:bold">Select a User</div><div id="privateChatBox" style="height:350px;overflow-y:auto;background:#ece5dd;color:#111;padding:12px"><p style="text-align:center;color:#555">Click a user on the left side to see your chat with them.</p></div><div style="display:flex;gap:8px;padding:10px;background:white"><input id="privateChatInput" placeholder="Type message..." autocomplete="off" style="flex:1;margin:0"><button onclick="sendPrivateMessage()" style="background:#25D366">Send</button></div></div></div></section>
+<section id="dashboard" class="section active"><div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:10px"><h2>Welcome, Aexocorp Consulting</h2><button onclick="showNotifications()" style="background:white;color:#111;border:1px solid #ddd;position:relative">Notifications<span id="bellCount" style="position:absolute;top:-8px;right:-8px;background:#dc2626;color:white;font-size:12px;padding:2px 7px;border-radius:20px;display:none">0</span></button></div><div id="notificationBox" style="display:none;background:#fef3c7;color:#111;padding:15px;border-radius:10px;margin:15px 0"></div><div class="cards"><div class="card"><h3>Total Meetings</h3><h2 id="totalMeetings">0</h2></div><div class="card" style="background:#dcfce7;color:#111"><h3>Completed Meetings</h3><h2 id="completedMeetings">0</h2><p>Pending: <b id="pendingMeetings">0</b></p></div><div class="card"><h3>Participants</h3><h2 id="totalParticipants">0</h2></div><div class="card"><h3>Documents</h3><h2 id="totalDocuments">0</h2></div><div class="card"><h3>Pending Tasks</h3><h2 id="totalTasks">0</h2></div></div><br><button onclick="showPage('schedule')">+ Schedule New Meeting</button> <button onclick="exportExcel()" style="background:#16a34a">Export Excel</button> <button onclick="printReport()" style="background:#7c3aed">Print Report</button><br><br><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:15px"><div style="background:#dcfce7;color:#111;padding:20px;border-radius:10px"><h3>Today's Meetings</h3><div id="todayList"></div></div><div style="background:#dbeafe;color:#111;padding:20px;border-radius:10px"><h3>Upcoming Meetings</h3><div id="upcomingList"></div></div></div><div style="background:#f8fafc;color:#111;padding:20px;border-radius:10px;margin-top:15px"><h3>Meeting Chart</h3><div id="chartBox"></div></div></section>
+<section id="schedule" class="section"><h1 id="scheduleTitle">Schedule Meeting</h1><form id="meetingForm"><label>Meeting Title</label><input id="title" required><label>Meeting Date</label><input type="date" id="date" required><label>Meeting Time</label><input type="time" id="time" required><label>Meeting Type</label><select id="type" onchange="changeType()"><option>Online</option><option>Offline</option></select><div id="onlineBox"><label>Meeting Link</label><input id="link" placeholder="Enter meeting link"></div><label>Meeting Location</label><input id="location" placeholder="Enter meeting address"><button type="button" onclick="getLocation()">Get Current Location</button><p id="locationMessage"></p><label>Participants Email</label><textarea id="emails"></textarea><label>Reminder</label><select id="reminder"><option>5 Minutes Before</option><option>15 Minutes Before</option><option>30 Minutes Before</option><option>1 Hour Before</option></select><label>Agenda</label><textarea id="agenda" style="min-height:120px"></textarea><button type="button" onclick="generateAgenda()" style="background:#7c3aed;margin-bottom:15px">Generate AI Agenda</button><label>Priority</label><select id="priority"><option>High</option><option>Medium</option><option>Low</option></select><label>Description</label><textarea id="description"></textarea><button type="submit" id="meetingSubmitBtn">Schedule Meeting</button> <button type="button" id="cancelEditBtn" onclick="cancelEdit()" style="background:#64748b;display:none">Cancel Edit</button></form></section>
+<section id="meetings" class="section"><h1>All Meetings</h1><button onclick="exportExcel()" style="background:#16a34a">Export Excel</button> <button onclick="printReport()" style="background:#7c3aed">Print Report</button><input id="searchMeeting" placeholder="Search Meeting..." oninput="displayMeetings()"><div class="table-wrap"><table><thead><tr><th>Title</th><th>Date</th><th>Time</th><th>Type</th><th>Location</th><th>Status</th><th>Action</th></tr></thead><tbody id="meetingList"></tbody></table></div></section>
+<section id="calendar" class="section"><h1>Calendar View</h1><div id="calendarList"></div></section>
+<section id="userchat" class="section"><h1>User to User Chat</h1><label>Your Name</label><input id="myName" placeholder="Enter Your Name" autocomplete="off" oninput="localStorage.setItem('myName',this.value);joinMyRoom();renderUserList()"><div style="display:flex;gap:8px;flex-wrap:wrap"><input id="newChatUser" placeholder="Add User Name for Chat" autocomplete="off" style="flex:1;margin:0"><button onclick="addChatUser()" style="background:#16a34a">Add User</button></div><br><div style="display:flex;gap:15px;flex-wrap:wrap;align-items:flex-start"><div style="flex:1;min-width:220px;border:1px solid #ddd;border-radius:10px;overflow:hidden"><div style="background:#075E54;color:white;padding:12px;font-weight:bold">Users - Click User to Chat</div><input id="searchUser" placeholder="Search User..." autocomplete="off" oninput="renderUserList()" style="margin:0;border:0;border-bottom:1px solid #ddd;border-radius:0"><div id="userList" style="max-height:420px;overflow-y:auto"></div></div><div style="flex:2;min-width:280px;border:1px solid #ddd;border-radius:10px;overflow:hidden"><div style="background:#075E54;color:white;padding:12px;font-weight:bold;display:flex;justify-content:space-between;align-items:center"><span id="privateChatHeader">Select a User</span><button onclick="clearChat()" style="background:#0b7a6e;padding:7px 12px">🗑 Clear Chat</button></div><div id="privateChatBox" style="height:350px;overflow-y:auto;background:#ece5dd;color:#111;padding:12px"><p style="text-align:center;color:#555">Click a user on the left side to see your chat with them.</p></div><div style="display:flex;gap:8px;padding:10px;background:white"><input id="privateChatInput" placeholder="Type message..." autocomplete="off" style="flex:1;margin:0"><button onclick="sendPrivateMessage()" style="background:#25D366">Send</button></div></div></div></section>
 <section id="participants" class="section"><h1 id="participantTitle">Participants</h1><form id="participantForm"><label>Name</label><input id="participantName" required><label>Email</label><input type="email" id="participantEmail" required><label>Department</label><input id="department"><button type="submit" id="participantSubmitBtn">Add Participant</button> <button type="button" id="cancelParticipantBtn" onclick="cancelParticipantEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="participantList"></div></section>
 <section id="attendance" class="section"><h1 id="attendanceTitle">Attendance</h1><label>Select Meeting</label><select id="attendanceMeeting" onchange="renderAttendance()"></select><form id="attendanceForm"><label>Participant Name</label><input id="attendanceName" required><label>Status</label><select id="attendanceStatus"><option>Present</option><option>Absent</option></select><button type="submit" id="attendanceSubmitBtn">Add Attendance</button> <button type="button" id="cancelAttendanceBtn" onclick="cancelAttendanceEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="attendanceList"></div></section>
-<section id="tasks" class="section"><h1 id="taskTitle">Action Items / Task List</h1><form id="taskForm"><label>Task</label><input id="taskText" required placeholder="Enter task"><label>Assigned To</label><input id="taskPerson" placeholder="Enter person name"><button type="submit" id="taskSubmitBtn">Add Task</button> <button type="button" id="cancelTaskBtn" onclick="cancelTaskEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="taskList"></div></section>
+<section id="tasks" class="section"><h1 id="taskTitle">Action Items / Task List</h1><form id="taskForm"><label>Task</label><input id="taskText" required><label>Assigned To</label><input id="taskPerson"><button type="submit" id="taskSubmitBtn">Add Task</button> <button type="button" id="cancelTaskBtn" onclick="cancelTaskEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="taskList"></div></section>
 <section id="minutes" class="section"><h1 id="minutesTitleHeading">Meeting Minutes</h1><form id="minutesForm"><label>Meeting Title</label><input id="minutesTitle" required><label>Minutes</label><textarea id="minutesText" required style="min-height:150px"></textarea><button type="button" onclick="startVoiceTyping('minutesText')" style="background:#7c3aed;margin-bottom:15px">Voice Typing</button><br><button type="submit" id="minutesSubmitBtn">Save Minutes</button> <button type="button" id="cancelMinutesBtn" onclick="cancelMinutesEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="minutesList"></div></section>
-<section id="documents" class="section"><h1 id="documentTitle">Document Upload</h1><form id="documentForm"><label>Select Document</label><input type="file" id="documentFile"><label>Document Name</label><input id="documentName" placeholder="Document name will come here on Edit"><button type="submit" id="documentSubmitBtn">Upload Document</button> <button type="button" id="cancelDocumentBtn" onclick="cancelDocumentEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="documentList"></div></section>
+<section id="documents" class="section"><h1 id="documentTitle">Document Upload</h1><form id="documentForm"><label>Select Document</label><input type="file" id="documentFile"><label>Document Name</label><input id="documentName"><button type="submit" id="documentSubmitBtn">Upload Document</button> <button type="button" id="cancelDocumentBtn" onclick="cancelDocumentEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="documentList"></div></section>
 <section id="summary" class="section"><h1 id="summaryTitleHeading">Meeting Summary</h1><form id="summaryForm"><label>Meeting Title</label><input id="summaryTitle" required><label>Summary</label><textarea id="summaryText" required style="min-height:220px"></textarea><button type="button" onclick="startVoiceTyping('summaryText')" style="background:#7c3aed;margin-bottom:15px">Voice Typing</button><br><button type="submit" id="summarySubmitBtn">Save Summary</button> <button type="button" id="cancelSummaryBtn" onclick="cancelSummaryEdit()" style="background:#64748b;display:none">Cancel Edit</button></form><div id="summaryList"></div></section>
 <section id="settings" class="section"><h1>Settings</h1><p>AI Meeting Management System</p><button onclick="toggleDarkMode()" style="background:#111827">Dark Mode</button></section></div>
 <script>
-const $ = id => document.getElementById(id);
-const socket = io();
-let remindedMeetings = new Set(JSON.parse(localStorage.getItem('remindedMeetings') || '[]'));
-let editingParticipantIndex = null;
-let editingAttendanceIndex = null;
-let editingTaskIndex = null;
-let editingMinutesIndex = null;
-let editingSummaryIndex = null;
-let editingDocumentIndex = null;
-let selectedChatUser = null;
-let chatUsers = JSON.parse(localStorage.getItem('chatUsers') || '[]');
-let registeredUsers = [];
-let privateMessages = [];
-function joinMyRoom(){
-  const my = $('myName') ? $('myName').value.trim() : '';
-  if(my) socket.emit('joinUser', my);
-}
-async function loadRegisteredUsers(){
-  try{
-    const res = await fetch('/api/users');
-    const data = await res.json();
-    if(Array.isArray(data)) registeredUsers = data.filter(u=>u.name);
-  }catch(e){}
-  renderUserList();
-}
-function getAllChatUsers(){
-  const names = new Set();
-  registeredUsers.forEach(u=>{ if(u.name) names.add(u.name.trim()); });
-  participants.forEach(p=>{ if(p.name) names.add(p.name.trim()); });
-  chatUsers.forEach(n=>{ if(n) names.add(n.trim()); });
-  const my = ($('myName') ? $('myName').value.trim() : '') || localStorage.getItem('myName') || '';
-  if(my) names.delete(my);
-  return [...names].filter(Boolean);
-}
-function renderUserList(){
-  if(!$('userList')) return;
-  if($('myName') && !$('myName').value) $('myName').value = localStorage.getItem('myName') || '';
-  const q = $('searchUser') ? $('searchUser').value.trim().toLowerCase() : '';
-  const users = getAllChatUsers().filter(u=>!q || u.toLowerCase().includes(q));
-  if(users.length===0){ $('userList').innerHTML = '<p style="padding:15px;color:#555">No User Found. Add a user name above, or add a user in Participants.</p>'; return; }
-  $('userList').innerHTML = users.map(u=>`<div class="user-row ${selectedChatUser===u?'active':''}" onclick="openUserChat('${u.replace(/'/g,"\\'")}')"><b>${escapeHTML(u)}</b><span style="white-space:nowrap"><button onclick="editUser(event,'${u.replace(/'/g,"\\'")}')" style="background:#f59e0b;padding:6px 12px">Edit</button> <button onclick="deleteUser(event,'${u.replace(/'/g,"\\'")}')" style="background:#dc2626;padding:6px 12px">Delete</button></span></div>`).join('');
-}
-async function editUser(event, oldName){
-  event.stopPropagation();
-  const newName = prompt('Edit User Name:', oldName);
-  if(!newName || !newName.trim() || newName.trim()===oldName) return;
-  const name = newName.trim();
-  const reg = registeredUsers.find(u=>u.name.trim().toLowerCase()===oldName.toLowerCase());
-  if(reg){
-    try{
-      const res = await fetch('/api/users/' + reg.id, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ name: name }) });
-      const data = await res.json();
-      if(!data.success){ alert('User could not be edited: ' + (data.error || '')); return; }
-    }catch(e){ alert('Could not connect to the server.'); return; }
-  }
-  chatUsers = chatUsers.map(n=>n===oldName ? name : n);
-  localStorage.setItem('chatUsers', JSON.stringify(chatUsers));
-  participants = participants.map(p=>{ if(p.name===oldName) p.name = name; return p; });
-  localStorage.setItem('participants', JSON.stringify(participants));
-  if(selectedChatUser===oldName){ selectedChatUser = name; $('privateChatHeader').innerText = name; }
-  await loadRegisteredUsers();
-  renderParticipants();
-  if(selectedChatUser) loadPrivateMessages();
-  alert('User Name Updated!');
-}
-async function deleteUser(event, name){
-  event.stopPropagation();
-  if(!confirm('Delete user ' + name + '? All chats with this user will also be deleted.')) return;
-  const reg = registeredUsers.find(u=>u.name.trim().toLowerCase()===name.toLowerCase());
-  if(reg){
-    try{
-      const res = await fetch('/api/users/' + reg.id, { method:'DELETE' });
-      const data = await res.json();
-      if(!data.success){ alert('User could not be deleted: ' + (data.error || '')); return; }
-    }catch(e){ alert('Could not connect to the server.'); return; }
-  }
-  chatUsers = chatUsers.filter(n=>n!==name);
-  localStorage.setItem('chatUsers', JSON.stringify(chatUsers));
-  participants = participants.filter(p=>p.name!==name);
-  localStorage.setItem('participants', JSON.stringify(participants));
-  if(selectedChatUser===name){
-    selectedChatUser = null;
-    privateMessages = [];
-    $('privateChatHeader').innerText = 'Select a User';
-    $('privateChatBox').innerHTML = '<p style="text-align:center;color:#555">Click a user on the left side to see your chat with them.</p>';
-  }
-  await loadRegisteredUsers();
-  renderParticipants();
-  alert('User Deleted!');
-}
-function addChatUser(){
-  const name = $('newChatUser').value.trim();
-  if(!name){ alert('Please enter User Name'); return; }
-  if(!chatUsers.includes(name)) chatUsers.push(name);
-  localStorage.setItem('chatUsers', JSON.stringify(chatUsers));
-  $('newChatUser').value = '';
-  renderUserList();
-  openUserChat(name);
-}
-async function openUserChat(name){
-  selectedChatUser = name;
-  $('privateChatHeader').innerText = name;
-  renderUserList();
-  await loadPrivateMessages();
-}
-async function loadPrivateMessages(){
-  if(!selectedChatUser) return;
-  const my = $('myName').value.trim() || localStorage.getItem('myName') || '';
-  if(!my){ $('privateChatBox').innerHTML = '<p style="text-align:center;color:#dc2626;padding:20px">Please enter your name first.</p>'; return; }
-  joinMyRoom();
-  try{
-    const res = await fetch('/api/private-messages?me=' + encodeURIComponent(my) + '&other=' + encodeURIComponent(selectedChatUser));
-    const data = await res.json();
-    privateMessages = Array.isArray(data) ? data : [];
-  }catch(e){ privateMessages = []; }
-  renderPrivateChat();
-}
-function renderPrivateChat(){
-  if(!selectedChatUser) return;
-  const my = ($('myName').value.trim() || localStorage.getItem('myName') || 'Me');
-  $('privateChatBox').innerHTML = privateMessages.length ? privateMessages.map(m=>{
-    const isMe = String(m.sender_name).toLowerCase() === my.toLowerCase();
-    const time = m.created_at ? new Date(m.created_at).toLocaleString() : '';
-    const buttons = isMe ? `<div style="margin-top:6px;text-align:right"><button onclick="editMessage(${m.id})" style="background:#f59e0b;padding:4px 10px;font-size:12px">Edit</button> <button onclick="deleteMessage(${m.id})" style="background:#dc2626;padding:4px 10px;font-size:12px">Delete</button></div>` : '';
-    return `<div style="background:${isMe?'#d9fdd3':'white'};padding:8px 12px;margin:6px 0;border-radius:10px;width:fit-content;max-width:75%;margin-left:${isMe?'auto':'0'};word-break:break-word"><b style="font-size:12px;color:#075E54">${escapeHTML(m.sender_name)}</b><br>${escapeHTML(m.message_text)}<div style="font-size:10px;color:#888;text-align:right">${escapeHTML(time)}</div>${buttons}</div>`;
-  }).join('') : '<p style="text-align:center;color:#555;padding:20px">No discussion yet with ' + escapeHTML(selectedChatUser) + '. Send the first message.</p>';
-  $('privateChatBox').scrollTop = $('privateChatBox').scrollHeight;
-}
-async function editMessage(id){
-  const msg = privateMessages.find(m=>m.id===id);
-  if(!msg) return;
-  const newText = prompt('Edit Message:', msg.message_text);
-  if(!newText || !newText.trim() || newText.trim()===msg.message_text) return;
-  const my = $('myName').value.trim() || localStorage.getItem('myName') || '';
-  try{
-    const res = await fetch('/api/private-messages/' + id, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ sender_name: my, message_text: newText.trim() }) });
-    const data = await res.json();
-    if(!data.success){ alert('Message could not be edited: ' + (data.error || '')); return; }
-  }catch(e){ alert('Could not connect to the server.'); return; }
-  await loadPrivateMessages();
-}
-async function deleteMessage(id){
-  if(!confirm('Delete this message?')) return;
-  const my = $('myName').value.trim() || localStorage.getItem('myName') || '';
-  try{
-    const res = await fetch('/api/private-messages/' + id + '?sender_name=' + encodeURIComponent(my), { method:'DELETE' });
-    const data = await res.json();
-    if(!data.success){ alert('Message could not be deleted: ' + (data.error || '')); return; }
-  }catch(e){ alert('Could not connect to the server.'); return; }
-  await loadPrivateMessages();
-}
-async function sendPrivateMessage(){
-  if(!selectedChatUser){ alert('Please click a user on the left side first'); return; }
-  const my = $('myName').value.trim();
-  if(!my){ alert('Please enter your name first'); return; }
-  localStorage.setItem('myName', my);
-  joinMyRoom();
-  const text = $('privateChatInput').value.trim();
-  if(!text){ alert('Please type a message'); return; }
-  try{
-    const res = await fetch('/api/private-messages', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ sender_name: my, receiver_name: selectedChatUser, message_text: text }) });
-    const data = await res.json();
-    if(!data.success){ alert('Message could not be sent: ' + (data.error || '')); return; }
-  }catch(e){ alert('Could not connect to the server. Please check if the server is running.'); return; }
-  $('privateChatInput').value = '';
-  await loadPrivateMessages();
-}
-socket.on('newPrivateMessage', (msg)=>{
-  const my = ($('myName') ? $('myName').value.trim() : '') || localStorage.getItem('myName') || '';
-  if(!selectedChatUser || !my) return;
-  const pair = [String(msg.sender_name).toLowerCase(), String(msg.receiver_name).toLowerCase()];
-  if(pair.includes(my.toLowerCase()) && pair.includes(selectedChatUser.toLowerCase())) loadPrivateMessages();
-});
-socket.on('userEdited', (data)=>{
-  if(selectedChatUser===data.oldName){ selectedChatUser = data.newName; $('privateChatHeader').innerText = data.newName; }
-  loadRegisteredUsers();
-});
-socket.on('userDeleted', (data)=>{
-  if(selectedChatUser===data.name){
-    selectedChatUser = null;
-    privateMessages = [];
-    $('privateChatHeader').innerText = 'Select a User';
-    $('privateChatBox').innerHTML = '<p style="text-align:center;color:#555">Click a user on the left side to see your chat with them.</p>';
-  }
-  loadRegisteredUsers();
-});
-function updateBell(){
-  if(!$('bellCount')) return;
-  const today = new Date().toISOString().slice(0,10);
-  const count = meetings.filter(m=>clean(m.date)===today && getStatus(m)!=='Completed').length;
-  $('bellCount').innerText = count;
-  $('bellCount').style.display = count > 0 ? 'block' : 'none';
-}
-function showNotifications(){
-  const box = $('notificationBox');
-  if(box.style.display === 'block'){ box.style.display = 'none'; return; }
-  const today = new Date().toISOString().slice(0,10);
-  const todays = meetings.filter(m=>clean(m.date)===today);
-  box.innerHTML = '<b>Notifications</b><br><br>' + (todays.length ? todays.map(m=>'Today: <b>' + escapeHTML(clean(m.title)) + '</b> at ' + escapeHTML(clean(m.time)) + ' - ' + getStatus(m)).join('<br>') : 'No Meeting Today') + '<br><br><button onclick="document.getElementById(\'notificationBox\').style.display=\'none\'" style="background:#f59e0b">Close</button>';
-  box.style.display = 'block';
-}
-function printReport(){
-  const completed = meetings.filter(m=>getStatus(m)==='Completed').length;
-  const pending = meetings.length - completed;
-  const rows = meetings.map(m=>'<tr><td>' + escapeHTML(clean(m.title)) + '</td><td>' + escapeHTML(clean(m.date)) + '</td><td>' + escapeHTML(clean(m.time)) + '</td><td>' + escapeHTML(clean(m.type)) + '</td><td>' + escapeHTML(clean(m.location) || '-') + '</td><td>' + getStatus(m) + '</td></tr>').join('');
-  const win = window.open('', '_blank');
-  win.document.write('<html><head><title>Meeting Report</title><style>body{font-family:Arial;padding:40px}h1{color:#172554}table{width:100%;border-collapse:collapse;margin-top:15px}th,td{border:1px solid #ddd;padding:10px;text-align:left}th{background:#dbeafe}.cards{display:flex;gap:15px;flex-wrap:wrap}.card{background:#dbeafe;padding:15px 25px;border-radius:10px}</style></head><body><h1>AI Meeting Management System</h1><h2>Meeting Report</h2><p>Welcome, Aexocorp Consulting</p><div class="cards"><div class="card"><b>Total Meetings</b><h2>' + meetings.length + '</h2></div><div class="card"><b>Completed</b><h2>' + completed + '</h2></div><div class="card"><b>Pending</b><h2>' + pending + '</h2></div><div class="card"><b>Participants</b><h2>' + participants.length + '</h2></div><div class="card"><b>Pending Tasks</b><h2>' + tasks.filter(t=>!t.done).length + '</h2></div></div><table><thead><tr><th>Title</th><th>Date</th><th>Time</th><th>Type</th><th>Location</th><th>Status</th></tr></thead><tbody>' + (rows || '<tr><td colspan="6">No Meeting Found</td></tr>') + '</tbody></table><script>window.onload=function(){window.print()}<\/script></body></html>');
-  win.document.close();
-}
-function toggleDarkMode(){
-  document.body.classList.toggle('dark');
-  const isDark = document.body.classList.contains('dark');
-  localStorage.setItem('darkMode', isDark ? '1' : '0');
-  $('darkBtn').innerText = isDark ? 'Light Mode' : 'Dark Mode';
-}
-if(localStorage.getItem('darkMode')==='1'){ document.body.classList.add('dark'); setTimeout(()=>{ if($('darkBtn')) $('darkBtn').innerText='Light Mode'; },0); }
-function getStatus(m){ return clean(m.status) || 'Pending'; }
-function toggleMeetingStatus(i){
-  meetings[i].status = getStatus(meetings[i]) === 'Completed' ? 'Pending' : 'Completed';
-  localStorage.setItem('meetings', JSON.stringify(meetings));
-  displayMeetings();
-}
-function renderDashboardLists(){
-  if(!$('todayList') || !$('upcomingList')) return;
-  const today = new Date().toISOString().slice(0,10);
-  const sorted = [...meetings].sort((a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
-  const todays = sorted.filter(m=>clean(m.date)===today);
-  const upcoming = sorted.filter(m=>clean(m.date) > today).slice(0,5);
-  $('todayList').innerHTML = todays.length ? todays.map(m=>`<div style="background:white;padding:10px;border-radius:8px;margin:8px 0"><b>${escapeHTML(clean(m.title))}</b><br>${escapeHTML(clean(m.time))} | ${escapeHTML(clean(m.type))} | <span style="color:${getStatus(m)==='Completed'?'green':'#ea580c'};font-weight:bold">${getStatus(m)}</span>${m.link ? '<br><a href="' + escapeHTML(m.link) + '" target="_blank">Join Meeting</a>' : ''}</div>`).join('') : '<p>No Meeting Today</p>';
-  $('upcomingList').innerHTML = upcoming.length ? upcoming.map(m=>`<div style="background:white;padding:10px;border-radius:8px;margin:8px 0"><b>${escapeHTML(clean(m.title))}</b><br>${escapeHTML(clean(m.date))} ${escapeHTML(clean(m.time))} | ${escapeHTML(clean(m.type))} | <span style="color:${getStatus(m)==='Completed'?'green':'#ea580c'};font-weight:bold">${getStatus(m)}</span></div>`).join('') : '<p>No Upcoming Meeting</p>';
-  const completed = meetings.filter(m=>getStatus(m)==='Completed').length;
-  if($('completedMeetings')) $('completedMeetings').innerText = completed;
-  if($('pendingMeetings')) $('pendingMeetings').innerText = meetings.length - completed;
-  updateBell();
-}
-function exportExcel(){
-  if(meetings.length===0){ alert('No Meeting Found'); return; }
-  let csv = 'Title,Date,Time,Type,Location,Priority,Status,Link,Agenda\n';
-  meetings.forEach(m=>{
-    const row = [m.title,m.date,m.time,m.type,m.location,m.priority,getStatus(m),m.link,m.agenda].map(v=>'"' + String(clean(v)).replace(/"/g,'""').replace(/\n/g,' ') + '"');
-    csv += row.join(',') + '\n';
-  });
-  const blob = new Blob([csv], { type: 'text/csv' });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = 'Meetings.csv';
-  a.click();
-  alert('Excel File Downloaded! Meetings.csv');
-}
-function generateAgenda(){
-  const title = $('title').value.trim();
-  if(!title){ alert('Please enter Meeting Title first'); return; }
-  const t = title.toLowerCase();
-  let points = [];
-  if(t.includes('project')) points = ['Project progress review','Completed work discussion','Pending work and problems','Task assignment to members','Next planning and deadline'];
-  else if(t.includes('exam') || t.includes('study') || t.includes('class')) points = ['Syllabus discussion','Important topics review','Doubt solving','Study planning','Next test date discussion'];
-  else if(t.includes('client') || t.includes('business')) points = ['Client requirement discussion','Work progress update','Budget and timeline discussion','Problems and solution','Next meeting planning'];
-  else if(t.includes('team')) points = ['Team work review','Each member update','Problems discussion','Task distribution','Next week planning'];
-  else points = ['Introduction of ' + title,'Main topic discussion','Problems and suggestions','Decision making','Task assignment and next planning'];
-  $('agenda').value = points.map((p,i)=>(i+1)+'. '+p).join('\n');
-  if(!$('description').value.trim()) $('description').value = 'Meeting for ' + title + ' discussion, decision making and task planning.';
-  alert('AI Agenda Generated!');
-}
-function startVoiceTyping(targetId){
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if(!SpeechRecognition){ alert('Voice Typing is not supported in this browser. Please use Google Chrome.'); return; }
-  const recognition = new SpeechRecognition();
-  recognition.lang = 'en-IN';
-  recognition.interimResults = false;
-  alert('Speak now... Voice Typing started');
-  recognition.onresult = function(event){
-    const text = event.results[0][0].transcript;
-    const box = $(targetId);
-    box.value = (box.value ? box.value + ' ' : '') + text;
-  };
-  recognition.onerror = function(){ alert('Voice Typing failed. Please allow microphone permission.'); };
-  recognition.start();
-}
-function copyInvite(i){
-  const m = meetings[i];
-  const text = 'Meeting Invite\n\nTitle: ' + clean(m.title) + '\nDate: ' + clean(m.date) + '\nTime: ' + clean(m.time) + '\nType: ' + clean(m.type) + (m.link ? '\nMeeting Link: ' + clean(m.link) : '') + (m.location ? '\nLocation: ' + clean(m.location) : '') + (m.agenda ? '\n\nAgenda:\n' + clean(m.agenda) : '') + '\n\nPlease join on time.';
-  navigator.clipboard.writeText(text).then(()=>alert('Invite Message Copied!'));
-}
-function renderCalendar(){
-  if(!$('calendarList')) return;
-  const today = new Date().toISOString().slice(0,10);
-  const sorted = [...meetings].sort((a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));
-  if(sorted.length===0){ $('calendarList').innerHTML = '<p>No Meeting Found</p>'; return; }
-  let html = '';
-  let lastDate = '';
-  sorted.forEach(m=>{
-    if(m.date !== lastDate){
-      lastDate = m.date;
-      html += '<h3 style="margin-top:20px">' + escapeHTML(m.date || 'No Date') + (m.date===today ? ' <span style="background:#16a34a;color:white;font-size:12px;padding:4px 10px;border-radius:20px">TODAY</span>' : '') + '</h3>';
-    }
-    html += `<div class="item" style="${m.date===today?'border:2px solid #16a34a;background:#dcfce7;color:#111':''}"><b>${escapeHTML(clean(m.title))}</b><br>Time: ${escapeHTML(clean(m.time))} | Type: ${escapeHTML(clean(m.type))} | Priority: ${escapeHTML(clean(m.priority))} | Status: ${getStatus(m)}<br>Location: ${escapeHTML(clean(m.location) || '-')}${m.link ? '<br><a href="' + escapeHTML(m.link) + '" target="_blank">Join Meeting</a>' : ''}</div>`;
-  });
-  $('calendarList').innerHTML = html;
-}
-function downloadPDF(title, text){
-  const win = window.open('', '_blank');
-  win.document.write('<html><head><title>' + escapeHTML(title) + '</title><style>body{font-family:Arial;padding:40px}h1{color:#172554}pre{white-space:pre-wrap;font-family:Arial;font-size:15px;line-height:1.6}</style></head><body><h1>AI Meeting Management System</h1><h2>' + escapeHTML(title) + '</h2><hr><pre>' + escapeHTML(text) + '</pre><script>window.onload=function(){window.print()}<\/script></body></html>');
-  win.document.close();
-}
-let meetings = JSON.parse(localStorage.getItem('meetings') || '[]');
-let participants = JSON.parse(localStorage.getItem('participants') || '[]');
-let minutes = JSON.parse(localStorage.getItem('minutes') || '[]');
-let summaries = JSON.parse(localStorage.getItem('summaries') || '[]');
-let documents = JSON.parse(localStorage.getItem('documents') || '[]');
-let tasks = JSON.parse(localStorage.getItem('tasks') || '[]');
-let attendance = JSON.parse(localStorage.getItem('attendance') || '[]');
-let editingIndex = null; let editingId = null;
-function escapeHTML(value) { return String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c])); }
-function showPage(id) { document.querySelectorAll('.section').forEach(s => s.classList.remove('active')); $(id).classList.add('active'); if(id==='userchat'){ loadRegisteredUsers(); if(selectedChatUser) loadPrivateMessages(); } if(id==='attendance'){ loadAttendanceMeetings(); } if(id==='dashboard'){ renderChart(); renderDashboardLists(); } if(id==='calendar'){ renderCalendar(); } }
-function changeType() { $('onlineBox').style.display = $('type').value === 'Online' ? 'block' : 'none'; }
-async function loadMeetingsFromDB() { try { const res = await fetch('/api/meetings'); const dbMeetings = await res.json(); if (Array.isArray(dbMeetings) && dbMeetings.length > 0) { const oldStatus = {}; meetings.forEach(m=>{ if(m.id) oldStatus[m.id] = m.status; }); meetings = dbMeetings.map(m=>{ if(oldStatus[m.id]) m.status = oldStatus[m.id]; return m; }); localStorage.setItem('meetings', JSON.stringify(meetings)); } } catch(e) {} displayMeetings(); loadAttendanceMeetings(); renderChart(); renderCalendar(); renderDashboardLists(); checkReminders(); }
-function clean(v){ return (v===null||v===undefined||v==='null'||v==='undefined') ? '' : v; }
-function renderChart(){
-  if(!$('chartBox')) return;
-  const online = meetings.filter(m=>clean(m.type)==='Online').length;
-  const offline = meetings.filter(m=>clean(m.type)==='Offline').length;
-  const high = meetings.filter(m=>clean(m.priority)==='High').length;
-  const medium = meetings.filter(m=>clean(m.priority)==='Medium').length;
-  const low = meetings.filter(m=>clean(m.priority)==='Low').length;
-  const max = Math.max(online, offline, high, medium, low, 1);
-  const rows = [['Online',online,'#2563eb'],['Offline',offline,'#16a34a'],['High Priority',high,'#dc2626'],['Medium Priority',medium,'#f59e0b'],['Low Priority',low,'#64748b']];
-  $('chartBox').innerHTML = rows.map(r=>`<div class="bar-row"><div class="bar-label">${r[0]}</div><div class="bar-bg"><div class="bar-fill" style="width:${(r[1]/max)*100}%;background:${r[2]}"></div></div><div class="bar-count">${r[1]}</div></div>`).join('');
-  $('totalTasks').innerText = tasks.filter(t=>!t.done).length;
-}
-function displayMeetings() {
-  const q = $('searchMeeting') ? $('searchMeeting').value.trim().toLowerCase() : '';
-  const filtered = meetings.map((m,i)=>({m,i})).filter(({m})=>{
-    if(!q) return true;
-    return [m.title,m.date,m.time,m.type,m.location,m.priority,getStatus(m)].join(' ').toLowerCase().includes(q);
-  });
-  $('meetingList').innerHTML = filtered.length ? filtered.map(({m,i}) => `<tr><td>${escapeHTML(clean(m.title))}</td><td>${escapeHTML(clean(m.date) || '-')}</td><td>${escapeHTML(clean(m.time) || '-')}</td><td>${escapeHTML(clean(m.type) || 'Online')}</td><td>${escapeHTML(clean(m.location) || '-')}</td><td><button type="button" onclick="toggleMeetingStatus(${i})" style="background:${getStatus(m)==='Completed'?'#16a34a':'#ea580c'};padding:7px 12px">${getStatus(m)}</button></td><td>${m.link ? `<a href="${escapeHTML(m.link)}" target="_blank">Join</a>` : '-'} <button type="button" onclick="copyInvite(${i})" style="background:#16a34a;margin-left:5px">Copy Invite</button> <button type="button" onclick="editMeeting(${i})" style="background:#f59e0b;margin-left:5px">Edit</button> <button type="button" class="red" onclick="deleteMeeting(${i}, ${m.id || 'null'})">Delete</button></td></tr>`).join('') : '<tr><td colspan="7" style="text-align:center">No Meeting Found</td></tr>';
-  $('totalMeetings').innerText = meetings.length;
-  renderChart(); renderCalendar(); renderDashboardLists();
-}
-async function deleteMeeting(i, id) { meetings.splice(i,1); localStorage.setItem('meetings', JSON.stringify(meetings)); if (id) { try { await fetch('/api/meetings/' + id, { method: 'DELETE' }); } catch(e){} } displayMeetings(); loadAttendanceMeetings(); }
-function editMeeting(i){
-  const m = meetings[i]; editingIndex = i; editingId = m.id || null;
-  $('title').value = clean(m.title); $('date').value = clean(m.date); $('time').value = clean(m.time);
-  $('type').value = clean(m.type) || 'Online'; $('link').value = clean(m.link); $('location').value = clean(m.location);
-  $('emails').value = clean(m.emails); $('reminder').value = clean(m.reminder) || '15 Minutes Before';
-  $('agenda').value = clean(m.agenda); $('priority').value = clean(m.priority) || 'High'; $('description').value = clean(m.description);
-  $('scheduleTitle').innerText = 'Edit Meeting - ' + clean(m.title);
-  $('meetingSubmitBtn').innerText = 'Update Meeting'; $('cancelEditBtn').style.display = 'inline-block';
-  changeType(); showPage('schedule'); window.scrollTo(0,0);
-}
-function cancelEdit(){ editingIndex = null; editingId = null; $('meetingForm').reset(); $('scheduleTitle').innerText = 'Schedule Meeting'; $('meetingSubmitBtn').innerText = 'Schedule Meeting'; $('cancelEditBtn').style.display = 'none'; changeType(); showPage('meetings'); }
-function checkReminders(){
-  const now = new Date();
-  let found = [];
-  meetings.forEach(m=>{
-    if(!m.date || !m.time) return;
-    const meetingTime = new Date(m.date + 'T' + m.time);
-    const diffMin = Math.round((meetingTime - now) / 60000);
-    let reminderMin = 15;
-    if(clean(m.reminder).includes('5')) reminderMin = 5;
-    if(clean(m.reminder).includes('30')) reminderMin = 30;
-    if(clean(m.reminder).includes('1 Hour')) reminderMin = 60;
-    const key = (m.id || m.title) + '-' + m.date + '-' + m.time;
-    if(diffMin >= 0 && diffMin <= reminderMin){
-      found.push({m, diffMin, key});
-      if(!remindedMeetings.has(key)){
-        remindedMeetings.add(key);
-        localStorage.setItem('remindedMeetings', JSON.stringify([...remindedMeetings]));
-        alert('Meeting Reminder: ' + m.title + ' starts in ' + diffMin + ' minutes');
-      }
-    }
-  });
-  if(found.length){
-    $('reminderBox').style.display = 'block';
-    $('reminderBox').innerHTML = '<b>Meeting Reminder</b><br>' + found.map(x=>escapeHTML(x.m.title) + ' - ' + escapeHTML(x.m.date) + ' ' + escapeHTML(x.m.time) + ' - Starts in ' + x.diffMin + ' minutes').join('<br>') + '<br><br><button onclick="document.getElementById(\'reminderBox\').style.display=\'none\'" style="background:#f59e0b">Close</button>';
-  }
-}
-function renderParticipants(){ $('participantList').innerHTML = participants.map((p,i)=>`<div class="item">${escapeHTML(p.name)} - ${escapeHTML(p.email)} - ${escapeHTML(p.department)} <button onclick="editParticipant(${i})" style="background:#f59e0b;padding:6px 10px;margin-left:8px">Edit</button> <button onclick="deleteParticipant(${i})" class="red" style="padding:6px 10px">Delete</button> <button onclick="showPage('userchat');openUserChat('${String(p.name).replace(/'/g,"\\'")}')" style="background:#25D366;padding:6px 10px">Chat</button></div>`).join(''); $('totalParticipants').innerText = participants.length; renderUserList(); }
-function editParticipant(i){
-  const p = participants[i];
-  editingParticipantIndex = i;
-  $('participantName').value = clean(p.name);
-  $('participantEmail').value = clean(p.email);
-  $('department').value = clean(p.department);
-  $('participantTitle').innerText = 'Edit Participant - ' + clean(p.name);
-  $('participantSubmitBtn').innerText = 'Update Participant';
-  $('cancelParticipantBtn').style.display = 'inline-block';
-  showPage('participants'); window.scrollTo(0,0);
-}
-function cancelParticipantEdit(){
-  editingParticipantIndex = null;
-  $('participantForm').reset();
-  $('participantTitle').innerText = 'Participants';
-  $('participantSubmitBtn').innerText = 'Add Participant';
-  $('cancelParticipantBtn').style.display = 'none';
-}
-function deleteParticipant(i){ participants.splice(i,1); localStorage.setItem('participants',JSON.stringify(participants)); renderParticipants(); }
-function loadAttendanceMeetings(){
-  if(!$('attendanceMeeting')) return;
-  const oldValue = $('attendanceMeeting').value;
-  $('attendanceMeeting').innerHTML = meetings.map(m=>`<option value="${escapeHTML(m.title)}">${escapeHTML(m.title)}</option>`).join('');
-  if(oldValue) $('attendanceMeeting').value = oldValue;
-  renderAttendance();
-}
-function renderAttendance(){
-  if(!$('attendanceList')) return;
-  const meeting = $('attendanceMeeting') ? $('attendanceMeeting').value : '';
-  const list = attendance.map((a,i)=>({a,i})).filter(({a})=>!meeting || a.meeting===meeting);
-  const present = list.filter(({a})=>a.status==='Present').length;
-  const absent = list.filter(({a})=>a.status==='Absent').length;
-  $('attendanceList').innerHTML = '<p><b>Present: ' + present + ' | Absent: ' + absent + '</b></p>' + (list.length ? list.map(({a,i})=>`<div class="item"><b>${escapeHTML(a.name)}</b> - <span style="color:${a.status==='Present'?'green':'red'};font-weight:bold">${escapeHTML(a.status)}</span> - ${escapeHTML(a.meeting)} <button onclick="editAttendance(${i})" style="background:#f59e0b;padding:6px 10px;margin-left:8px">Edit</button> <button onclick="toggleAttendance(${i})" style="background:#64748b;padding:6px 10px">Change</button> <button onclick="deleteAttendance(${i})" class="red" style="padding:6px 10px">Delete</button></div>`).join('') : '<p>No Attendance Added</p>');
-}
-function editAttendance(i){
-  const a = attendance[i];
-  editingAttendanceIndex = i;
-  loadAttendanceMeetings();
-  $('attendanceMeeting').value = clean(a.meeting);
-  $('attendanceName').value = clean(a.name);
-  $('attendanceStatus').value = clean(a.status) || 'Present';
-  $('attendanceTitle').innerText = 'Edit Attendance - ' + clean(a.name);
-  $('attendanceSubmitBtn').innerText = 'Update Attendance';
-  $('cancelAttendanceBtn').style.display = 'inline-block';
-  showPage('attendance'); window.scrollTo(0,0);
-}
-function cancelAttendanceEdit(){
-  editingAttendanceIndex = null;
-  $('attendanceForm').reset();
-  $('attendanceTitle').innerText = 'Attendance';
-  $('attendanceSubmitBtn').innerText = 'Add Attendance';
-  $('cancelAttendanceBtn').style.display = 'none';
-}
-function toggleAttendance(i){ attendance[i].status = attendance[i].status==='Present' ? 'Absent' : 'Present'; localStorage.setItem('attendance',JSON.stringify(attendance)); renderAttendance(); }
-function deleteAttendance(i){ attendance.splice(i,1); localStorage.setItem('attendance',JSON.stringify(attendance)); renderAttendance(); }
-function renderTasks(){
-  $('taskList').innerHTML = tasks.length ? tasks.map((t,i)=>`<div class="item"><input type="checkbox" ${t.done?'checked':''} onchange="toggleTask(${i})" style="width:auto"> <span style="${t.done?'text-decoration:line-through;color:#888':''}"><b>${escapeHTML(t.text)}</b>${t.person ? ' - Assigned to: ' + escapeHTML(t.person) : ''}</span> <button onclick="editTask(${i})" style="background:#f59e0b;padding:6px 10px;margin-left:8px">Edit</button> <button onclick="deleteTask(${i})" class="red" style="padding:6px 10px">Delete</button></div>`).join('') : '<p>No Task Added</p>';
-  renderChart();
-}
-function editTask(i){
-  const t = tasks[i];
-  editingTaskIndex = i;
-  $('taskText').value = clean(t.text);
-  $('taskPerson').value = clean(t.person);
-  $('taskTitle').innerText = 'Edit Action Item';
-  $('taskSubmitBtn').innerText = 'Update Task';
-  $('cancelTaskBtn').style.display = 'inline-block';
-  showPage('tasks'); window.scrollTo(0,0);
-}
-function cancelTaskEdit(){
-  editingTaskIndex = null;
-  $('taskForm').reset();
-  $('taskTitle').innerText = 'Action Items / Task List';
-  $('taskSubmitBtn').innerText = 'Add Task';
-  $('cancelTaskBtn').style.display = 'none';
-}
-function toggleTask(i){ tasks[i].done = !tasks[i].done; localStorage.setItem('tasks',JSON.stringify(tasks)); renderTasks(); }
-function deleteTask(i){ tasks.splice(i,1); localStorage.setItem('tasks',JSON.stringify(tasks)); renderTasks(); }
-function renderMinutes(){ $('minutesList').innerHTML = minutes.map((m,i)=>`<div class="item"><b>${escapeHTML(m.title)}</b><p>${escapeHTML(m.text)}</p><button onclick="editMinutes(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="deleteMinutes(${i})" class="red" style="padding:6px 10px">Delete</button> <button onclick="downloadPDF(minutes[${i}].title, minutes[${i}].text)" style="background:#16a34a;padding:6px 10px">Download PDF</button></div>`).join(''); }
-function editMinutes(i){
-  const m = minutes[i];
-  editingMinutesIndex = i;
-  $('minutesTitle').value = clean(m.title);
-  $('minutesText').value = clean(m.text);
-  $('minutesTitleHeading').innerText = 'Edit Meeting Minutes - ' + clean(m.title);
-  $('minutesSubmitBtn').innerText = 'Update Minutes';
-  $('cancelMinutesBtn').style.display = 'inline-block';
-  showPage('minutes'); window.scrollTo(0,0);
-}
-function cancelMinutesEdit(){
-  editingMinutesIndex = null;
-  $('minutesForm').reset();
-  $('minutesTitleHeading').innerText = 'Meeting Minutes';
-  $('minutesSubmitBtn').innerText = 'Save Minutes';
-  $('cancelMinutesBtn').style.display = 'none';
-}
-function deleteMinutes(i){ minutes.splice(i,1); localStorage.setItem('minutes',JSON.stringify(minutes)); renderMinutes(); }
-function renderSummaries(){ $('summaryList').innerHTML = summaries.map((s,i)=>`<div class="item"><b>${escapeHTML(s.title)}</b><p>${escapeHTML(s.text)}</p><button onclick="editSummary(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="deleteSummary(${i})" class="red" style="padding:6px 10px">Delete</button> <button onclick="downloadPDF(summaries[${i}].title, summaries[${i}].text)" style="background:#16a34a;padding:6px 10px">Download PDF</button></div>`).join(''); }
-function editSummary(i){
-  const s = summaries[i];
-  editingSummaryIndex = i;
-  $('summaryTitle').value = clean(s.title);
-  $('summaryText').value = clean(s.text);
-  $('summaryTitleHeading').innerText = 'Edit Meeting Summary - ' + clean(s.title);
-  $('summarySubmitBtn').innerText = 'Update Summary';
-  $('cancelSummaryBtn').style.display = 'inline-block';
-  showPage('summary'); window.scrollTo(0,0);
-}
-function cancelSummaryEdit(){
-  editingSummaryIndex = null;
-  $('summaryForm').reset();
-  $('summaryTitleHeading').innerText = 'Meeting Summary';
-  $('summarySubmitBtn').innerText = 'Save Summary';
-  $('cancelSummaryBtn').style.display = 'none';
-}
-function deleteSummary(i){ summaries.splice(i,1); localStorage.setItem('summaries',JSON.stringify(summaries)); renderSummaries(); }
-function renderDocuments(){ $('documentList').innerHTML = documents.map((d,i)=>`<div class="item">${escapeHTML(d)} <button onclick="editDocument(${i})" style="background:#f59e0b;padding:6px 10px;margin-left:8px">Edit</button> <button onclick="deleteDocument(${i})" class="red" style="padding:6px 10px">Delete</button></div>`).join(''); $('totalDocuments').innerText = documents.length; }
-function editDocument(i){
-  editingDocumentIndex = i;
-  $('documentName').value = clean(documents[i]);
-  $('documentTitle').innerText = 'Edit Document - ' + clean(documents[i]);
-  $('documentSubmitBtn').innerText = 'Update Document';
-  $('cancelDocumentBtn').style.display = 'inline-block';
-  showPage('documents'); window.scrollTo(0,0);
-}
-function cancelDocumentEdit(){
-  editingDocumentIndex = null;
-  $('documentForm').reset();
-  $('documentTitle').innerText = 'Document Upload';
-  $('documentSubmitBtn').innerText = 'Upload Document';
-  $('cancelDocumentBtn').style.display = 'none';
-}
-function deleteDocument(i){ documents.splice(i,1); localStorage.setItem('documents',JSON.stringify(documents)); renderDocuments(); }
-$('meetingForm').addEventListener('submit', async e => {
-  e.preventDefault();
-  if ($('type').value === 'Online' && !$('link').value.trim()) { alert('Please enter meeting link.'); return; }
-  const conflict = meetings.find((m,idx)=> idx !== editingIndex && clean(m.date)===$('date').value && clean(m.time)===$('time').value);
-  if(conflict){
-    if(!confirm('Meeting Conflict! Another meeting is already scheduled at the same date and time: ' + conflict.title + '\n\nDo you still want to create this meeting?')) return;
-  }
-  const oldStatus = editingIndex !== null ? getStatus(meetings[editingIndex]) : 'Pending';
-  const meeting = { title:$('title').value.trim(), date:$('date').value, time:$('time').value, type:$('type').value, link:$('link').value.trim(), location:$('location').value.trim(), emails:$('emails').value.trim(), reminder:$('reminder').value, agenda:$('agenda').value.trim(), priority:$('priority').value, description:$('description').value.trim(), status:oldStatus };
-  if(editingId){
-    try{ const res = await fetch('/api/meetings/' + editingId, { method:'PUT', headers:{'Content-Type':'application/json'}, body: JSON.stringify(meeting) }); const data = await res.json(); if(!data.success) alert('DB Error: ' + data.error); }catch(err){ alert('DB update failed, saved in browser only'); }
-    meeting.id = editingId; meetings[editingIndex] = meeting; localStorage.setItem('meetings', JSON.stringify(meetings));
-    alert('Meeting Updated Successfully!'); editingIndex = null; editingId = null;
-    $('scheduleTitle').innerText = 'Schedule Meeting'; $('meetingSubmitBtn').innerText = 'Schedule Meeting'; $('cancelEditBtn').style.display = 'none';
-    displayMeetings(); loadAttendanceMeetings(); checkReminders(); e.target.reset(); changeType(); showPage('meetings'); return;
-  }
-  try { const res = await fetch('/api/meetings', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(meeting) }); const data = await res.json(); if (data.success) { meeting.id = data.meeting.id; alert('Meeting scheduled successfully!'); } else { alert('DB Error: ' + data.error); } } catch(err) { alert('DB save failed, saved in browser only'); }
-  meetings.push(meeting); localStorage.setItem('meetings', JSON.stringify(meetings)); displayMeetings(); loadAttendanceMeetings(); checkReminders(); e.target.reset(); changeType(); showPage('meetings');
-});
-$('participantForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const data = { name:$('participantName').value.trim(), email:$('participantEmail').value.trim(), department:$('department').value.trim() };
-  if(editingParticipantIndex !== null){
-    participants[editingParticipantIndex] = data;
-    alert('Participant Updated Successfully!');
-    cancelParticipantEdit();
-  } else {
-    participants.push(data);
-    e.target.reset();
-  }
-  localStorage.setItem('participants', JSON.stringify(participants)); renderParticipants();
-});
-$('attendanceForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const data = { meeting:$('attendanceMeeting').value, name:$('attendanceName').value.trim(), status:$('attendanceStatus').value };
-  if(editingAttendanceIndex !== null){
-    attendance[editingAttendanceIndex] = data;
-    alert('Attendance Updated Successfully!');
-    cancelAttendanceEdit();
-  } else {
-    attendance.push(data);
-    e.target.reset();
-  }
-  localStorage.setItem('attendance', JSON.stringify(attendance)); renderAttendance();
-});
-$('taskForm').addEventListener('submit', e => {
-  e.preventDefault();
-  if(editingTaskIndex !== null){
-    tasks[editingTaskIndex].text = $('taskText').value.trim();
-    tasks[editingTaskIndex].person = $('taskPerson').value.trim();
-    alert('Task Updated Successfully!');
-    cancelTaskEdit();
-  } else {
-    tasks.push({ text:$('taskText').value.trim(), person:$('taskPerson').value.trim(), done:false });
-    e.target.reset();
-  }
-  localStorage.setItem('tasks', JSON.stringify(tasks)); renderTasks();
-});
-$('minutesForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const data = { title:$('minutesTitle').value, text:$('minutesText').value };
-  if(editingMinutesIndex !== null){
-    minutes[editingMinutesIndex] = data;
-    alert('Minutes Updated Successfully!');
-    cancelMinutesEdit();
-  } else {
-    minutes.push(data);
-    e.target.reset();
-  }
-  localStorage.setItem('minutes', JSON.stringify(minutes)); renderMinutes();
-});
-$('summaryForm').addEventListener('submit', e => {
-  e.preventDefault();
-  const data = { title:$('summaryTitle').value, text:$('summaryText').value };
-  if(editingSummaryIndex !== null){
-    summaries[editingSummaryIndex] = data;
-    alert('Summary Updated Successfully!');
-    cancelSummaryEdit();
-  } else {
-    summaries.push(data);
-    e.target.reset();
-    alert('Summary Saved!');
-  }
-  localStorage.setItem('summaries', JSON.stringify(summaries)); renderSummaries();
-});
-$('documentForm').addEventListener('submit', e => {
-  e.preventDefault();
-  if(editingDocumentIndex !== null){
-    const newName = $('documentName').value.trim();
-    if(!newName){ alert('Please enter Document Name'); return; }
-    documents[editingDocumentIndex] = newName;
-    alert('Document Updated Successfully!');
-    cancelDocumentEdit();
-  } else {
-    const file = $('documentFile').files[0];
-    const name = $('documentName').value.trim() || (file ? file.name : '');
-    if(!name){ alert('Please select Document'); return; }
-    documents.push(name);
-    e.target.reset();
-  }
-  localStorage.setItem('documents', JSON.stringify(documents)); renderDocuments();
-});
-function getLocation() { if (!navigator.geolocation) { $('locationMessage').innerText = 'Location not supported.'; return; } $('locationMessage').innerText = 'Please allow location access.'; navigator.geolocation.getCurrentPosition(position => { const lat = position.coords.latitude; const lng = position.coords.longitude; $('location').value = `${lat}, ${lng}`; $('locationMessage').innerHTML = `<a target="_blank" href="https://www.google.com/maps?q=${lat},${lng}">Open Location on Google Maps</a>`; }, () => { $('locationMessage').innerText = 'Location permission denied.'; }, {enableHighAccuracy:true, timeout:15000}); }
-function loadSavedData() { loadMeetingsFromDB(); renderParticipants(); renderMinutes(); renderSummaries(); renderDocuments(); renderTasks(); renderAttendance(); loadRegisteredUsers(); joinMyRoom(); }
-$('privateChatInput').addEventListener('keypress', e=>{ if(e.key==='Enter'){ e.preventDefault(); sendPrivateMessage(); } });
-loadSavedData(); changeType();
-setInterval(checkReminders, 30000);
+const $=id=>document.getElementById(id);const socket=io();
+let remindedMeetings=new Set(JSON.parse(localStorage.getItem('remindedMeetings')||'[]'));
+let editingParticipantIndex=null,editingAttendanceIndex=null,editingTaskIndex=null,editingMinutesIndex=null,editingSummaryIndex=null,editingDocumentIndex=null,editingIndex=null,editingId=null;
+let selectedChatUser=null,chatUsers=JSON.parse(localStorage.getItem('chatUsers')||'[]'),registeredUsers=[],privateMessages=[];
+let meetings=JSON.parse(localStorage.getItem('meetings')||'[]'),participants=JSON.parse(localStorage.getItem('participants')||'[]'),minutes=JSON.parse(localStorage.getItem('minutes')||'[]'),summaries=JSON.parse(localStorage.getItem('summaries')||'[]'),documents=JSON.parse(localStorage.getItem('documents')||'[]'),tasks=JSON.parse(localStorage.getItem('tasks')||'[]'),attendance=JSON.parse(localStorage.getItem('attendance')||'[]');
+function escapeHTML(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function clean(v){return(v===null||v===undefined||v==='null'||v==='undefined')?'':v}
+function showPage(id){document.querySelectorAll('.section').forEach(s=>s.classList.remove('active'));$(id).classList.add('active');if(id==='userchat'){loadRegisteredUsers();if(selectedChatUser)loadPrivateMessages()}if(id==='attendance')loadAttendanceMeetings();if(id==='dashboard'){renderChart();renderDashboardLists()}if(id==='calendar')renderCalendar()}
+function changeType(){$('onlineBox').style.display=$('type').value==='Online'?'block':'none'}
+function joinMyRoom(){const my=$('myName')?$('myName').value.trim():'';if(my)socket.emit('joinUser',my)}
+async function loadRegisteredUsers(){try{const r=await fetch('/api/users');const d=await r.json();if(Array.isArray(d))registeredUsers=d.filter(u=>u.name)}catch(e){}renderUserList()}
+function getAllChatUsers(){const n=new Set();registeredUsers.forEach(u=>u.name&&n.add(u.name.trim()));participants.forEach(p=>p.name&&n.add(p.name.trim()));chatUsers.forEach(x=>x&&n.add(x.trim()));const my=($('myName')?$('myName').value.trim():'')||localStorage.getItem('myName')||'';if(my)n.delete(my);return[...n].filter(Boolean)}
+function renderUserList(){if(!$('userList'))return;if($('myName')&&!$('myName').value)$('myName').value=localStorage.getItem('myName')||'';const q=$('searchUser')?$('searchUser').value.trim().toLowerCase():'';const users=getAllChatUsers().filter(u=>!q||u.toLowerCase().includes(q));$('userList').innerHTML=users.length?users.map(u=>`<div class="user-row ${selectedChatUser===u?'active':''}" onclick="openUserChat('${u.replace(/'/g,"\\'")}')"><b>${escapeHTML(u)}</b></div>`).join(''):'<p style="padding:15px;color:#555">No User Found.</p>'}
+function addChatUser(){const name=$('newChatUser').value.trim();if(!name)return alert('Please enter User Name');if(!chatUsers.includes(name))chatUsers.push(name);localStorage.setItem('chatUsers',JSON.stringify(chatUsers));$('newChatUser').value='';renderUserList();openUserChat(name)}
+async function openUserChat(name){selectedChatUser=name;$('privateChatHeader').innerText=name;renderUserList();await loadPrivateMessages()}
+async function loadPrivateMessages(){if(!selectedChatUser)return;const my=$('myName').value.trim()||localStorage.getItem('myName')||'';if(!my){$('privateChatBox').innerHTML='<p style="text-align:center;color:#dc2626;padding:20px">Please enter your name first.</p>';return}joinMyRoom();try{const r=await fetch('/api/private-messages?me='+encodeURIComponent(my)+'&other='+encodeURIComponent(selectedChatUser));const d=await r.json();privateMessages=Array.isArray(d)?d:[]}catch(e){privateMessages=[]}renderPrivateChat()}
+function renderPrivateChat(){if(!selectedChatUser)return;const my=$('myName').value.trim()||localStorage.getItem('myName')||'Me';$('privateChatBox').innerHTML=privateMessages.length?privateMessages.map(m=>{const isMe=String(m.sender_name).toLowerCase()===my.toLowerCase();const time=m.created_at?new Date(m.created_at).toLocaleString():'';return`<div style="background:${isMe?'#d9fdd3':'white'};padding:8px 12px;margin:6px 0;border-radius:10px;width:fit-content;max-width:75%;margin-left:${isMe?'auto':'0'};word-break:break-word"><b style="font-size:12px;color:#075E54">${escapeHTML(m.sender_name)}</b><br>${escapeHTML(m.message_text)}<div style="font-size:10px;color:#888;text-align:right">${escapeHTML(time)}</div></div>`}).join(''):'<p style="text-align:center;color:#555;padding:20px">No discussion yet with '+escapeHTML(selectedChatUser)+'.</p>';$('privateChatBox').scrollTop=$('privateChatBox').scrollHeight}
+async function clearChat(){if(!selectedChatUser)return alert('Pehle user select karo');if(!privateMessages.length)return alert('Chat pehle se khali hai');if(!confirm(selectedChatUser+' ke saath puri chat clear kar du?'))return;for(const m of[...privateMessages]){try{await fetch('/api/private-messages/'+m.id+'?sender_name='+encodeURIComponent(m.sender_name),{method:'DELETE'})}catch(e){}}privateMessages=[];renderPrivateChat();await loadPrivateMessages();alert('Chat Clear ho gayi!')}
+async function sendPrivateMessage(){if(!selectedChatUser)return alert('Please click a user first');const my=$('myName').value.trim();if(!my)return alert('Please enter your name first');localStorage.setItem('myName',my);joinMyRoom();const text=$('privateChatInput').value.trim();if(!text)return alert('Please type a message');try{const r=await fetch('/api/private-messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sender_name:my,receiver_name:selectedChatUser,message_text:text})});const d=await r.json();if(!d.success)return alert('Message could not be sent: '+(d.error||''))}catch(e){return alert('Could not connect to the server.')} $('privateChatInput').value='';await loadPrivateMessages()}
+socket.on('newPrivateMessage',msg=>{const my=($('myName')?$('myName').value.trim():'')||localStorage.getItem('myName')||'';if(!selectedChatUser||!my)return;const pair=[String(msg.sender_name).toLowerCase(),String(msg.receiver_name).toLowerCase()];if(pair.includes(my.toLowerCase())&&pair.includes(selectedChatUser.toLowerCase()))loadPrivateMessages()});
+socket.on('userEdited',d=>{if(selectedChatUser===d.oldName){selectedChatUser=d.newName;$('privateChatHeader').innerText=d.newName}loadRegisteredUsers()});
+socket.on('userDeleted',d=>{if(selectedChatUser===d.name){selectedChatUser=null;privateMessages=[];$('privateChatHeader').innerText='Select a User'}loadRegisteredUsers()});
+function getStatus(m){return clean(m.status)||'Pending'}
+function toggleMeetingStatus(i){meetings[i].status=getStatus(meetings[i])==='Completed'?'Pending':'Completed';localStorage.setItem('meetings',JSON.stringify(meetings));displayMeetings()}
+function updateBell(){const today=new Date().toISOString().slice(0,10);const c=meetings.filter(m=>clean(m.date)===today&&getStatus(m)!=='Completed').length;$('bellCount').innerText=c;$('bellCount').style.display=c?'block':'none'}
+function showNotifications(){const b=$('notificationBox');if(b.style.display==='block'){b.style.display='none';return}const today=new Date().toISOString().slice(0,10);const t=meetings.filter(m=>clean(m.date)===today);b.innerHTML='<b>Notifications</b><br><br>'+(t.length?t.map(m=>'Today: <b>'+escapeHTML(clean(m.title))+'</b> at '+escapeHTML(clean(m.time))).join('<br>'):'No Meeting Today')+'<br><br><button onclick="document.getElementById(\'notificationBox\').style.display=\'none\'" style="background:#f59e0b">Close</button>';b.style.display='block'}
+function renderDashboardLists(){const today=new Date().toISOString().slice(0,10);const s=[...meetings].sort((a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));const todays=s.filter(m=>clean(m.date)===today),up=s.filter(m=>clean(m.date)>today).slice(0,5);$('todayList').innerHTML=todays.length?todays.map(m=>`<div style="background:white;padding:10px;border-radius:8px;margin:8px 0"><b>${escapeHTML(clean(m.title))}</b><br>${escapeHTML(clean(m.time))} | ${getStatus(m)}</div>`).join(''):'<p>No Meeting Today</p>';$('upcomingList').innerHTML=up.length?up.map(m=>`<div style="background:white;padding:10px;border-radius:8px;margin:8px 0"><b>${escapeHTML(clean(m.title))}</b><br>${escapeHTML(clean(m.date))} ${escapeHTML(clean(m.time))}</div>`).join(''):'<p>No Upcoming Meeting</p>';const c=meetings.filter(m=>getStatus(m)==='Completed').length;$('completedMeetings').innerText=c;$('pendingMeetings').innerText=meetings.length-c;updateBell()}
+function renderChart(){const rows=[['Online',meetings.filter(m=>clean(m.type)==='Online').length,'#2563eb'],['Offline',meetings.filter(m=>clean(m.type)==='Offline').length,'#16a34a'],['High Priority',meetings.filter(m=>clean(m.priority)==='High').length,'#dc2626'],['Medium Priority',meetings.filter(m=>clean(m.priority)==='Medium').length,'#f59e0b'],['Low Priority',meetings.filter(m=>clean(m.priority)==='Low').length,'#64748b']];const max=Math.max(...rows.map(r=>r[1]),1);$('chartBox').innerHTML=rows.map(r=>`<div class="bar-row"><div class="bar-label">${r[0]}</div><div class="bar-bg"><div class="bar-fill" style="width:${r[1]/max*100}%;background:${r[2]}"></div></div><div class="bar-count">${r[1]}</div></div>`).join('');$('totalTasks').innerText=tasks.filter(t=>!t.done).length}
+function displayMeetings(){const q=$('searchMeeting')?$('searchMeeting').value.trim().toLowerCase():'';const f=meetings.map((m,i)=>({m,i})).filter(({m})=>!q||[m.title,m.date,m.time,m.type,m.location,m.priority,getStatus(m)].join(' ').toLowerCase().includes(q));$('meetingList').innerHTML=f.length?f.map(({m,i})=>`<tr><td>${escapeHTML(clean(m.title))}</td><td>${escapeHTML(clean(m.date)||'-')}</td><td>${escapeHTML(clean(m.time)||'-')}</td><td>${escapeHTML(clean(m.type)||'Online')}</td><td>${escapeHTML(clean(m.location)||'-')}</td><td><button onclick="toggleMeetingStatus(${i})" style="background:${getStatus(m)==='Completed'?'#16a34a':'#ea580c'};padding:7px 12px">${getStatus(m)}</button></td><td>${m.link?`<a href="${escapeHTML(m.link)}" target="_blank">Join</a>`:'-'} <button onclick="copyInvite(${i})" style="background:#16a34a">Copy Invite</button> <button onclick="editMeeting(${i})" style="background:#f59e0b">Edit</button> <button class="red" onclick="deleteMeeting(${i},${m.id||'null'})">Delete</button></td></tr>`).join(''):'<tr><td colspan="7" style="text-align:center">No Meeting Found</td></tr>';$('totalMeetings').innerText=meetings.length;renderChart();renderCalendar();renderDashboardLists()}
+async function loadMeetingsFromDB(){try{const r=await fetch('/api/meetings');const d=await r.json();if(Array.isArray(d)&&d.length){const old={};meetings.forEach(m=>m.id&&(old[m.id]=m.status));meetings=d.map(m=>{if(old[m.id])m.status=old[m.id];return m});localStorage.setItem('meetings',JSON.stringify(meetings))}}catch(e){}displayMeetings();loadAttendanceMeetings();checkReminders()}
+async function deleteMeeting(i,id){meetings.splice(i,1);localStorage.setItem('meetings',JSON.stringify(meetings));if(id)try{await fetch('/api/meetings/'+id,{method:'DELETE'})}catch(e){}displayMeetings();loadAttendanceMeetings()}
+function editMeeting(i){const m=meetings[i];editingIndex=i;editingId=m.id||null;$('title').value=clean(m.title);$('date').value=clean(m.date);$('time').value=clean(m.time);$('type').value=clean(m.type)||'Online';$('link').value=clean(m.link);$('location').value=clean(m.location);$('emails').value=clean(m.emails);$('reminder').value=clean(m.reminder)||'15 Minutes Before';$('agenda').value=clean(m.agenda);$('priority').value=clean(m.priority)||'High';$('description').value=clean(m.description);$('scheduleTitle').innerText='Edit Meeting - '+clean(m.title);$('meetingSubmitBtn').innerText='Update Meeting';$('cancelEditBtn').style.display='inline-block';changeType();showPage('schedule')}
+function cancelEdit(){editingIndex=null;editingId=null;$('meetingForm').reset();$('scheduleTitle').innerText='Schedule Meeting';$('meetingSubmitBtn').innerText='Schedule Meeting';$('cancelEditBtn').style.display='none';changeType();showPage('meetings')}
+function checkReminders(){const now=new Date();let found=[];meetings.forEach(m=>{if(!m.date||!m.time)return;const diff=Math.round((new Date(m.date+'T'+m.time)-now)/60000);let rm=clean(m.reminder).includes('5')?5:clean(m.reminder).includes('30')?30:clean(m.reminder).includes('1 Hour')?60:15;const key=(m.id||m.title)+m.date+m.time;if(diff>=0&&diff<=rm){found.push({m,diff});if(!remindedMeetings.has(key)){remindedMeetings.add(key);localStorage.setItem('remindedMeetings',JSON.stringify([...remindedMeetings]));alert('Meeting Reminder: '+m.title+' starts in '+diff+' minutes')}}});if(found.length){$('reminderBox').style.display='block';$('reminderBox').innerHTML='<b>Meeting Reminder</b><br>'+found.map(x=>escapeHTML(x.m.title)+' - '+x.diff+' minutes').join('<br>')}}
+function exportExcel(){if(!meetings.length)return alert('No Meeting Found');let csv='Title,Date,Time,Type,Location,Priority,Status,Link,Agenda\n';meetings.forEach(m=>{csv+=[m.title,m.date,m.time,m.type,m.location,m.priority,getStatus(m),m.link,m.agenda].map(v=>'"'+String(clean(v)).replace(/"/g,'""').replace(/\n/g,' ')+'"').join(',')+'\n'});const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download='Meetings.csv';a.click()}
+function printReport(){const w=window.open('','_blank');w.document.write('<html><body style="font-family:Arial;padding:40px"><h1>Meeting Report</h1><p>Total: '+meetings.length+'</p>'+meetings.map(m=>'<p><b>'+escapeHTML(clean(m.title))+'</b> '+escapeHTML(clean(m.date))+' '+escapeHTML(clean(m.time))+' '+getStatus(m)+'</p>').join('')+'<script>window.onload=()=>window.print()<\/script></body></html>');w.document.close()}
+function generateAgenda(){const t=$('title').value.trim();if(!t)return alert('Please enter Meeting Title first');const x=t.toLowerCase();let p=x.includes('project')?['Project progress review','Completed work','Pending work','Task assignment','Next planning']:x.includes('client')?['Client requirement','Work update','Budget and timeline','Problems and solution','Next meeting']:['Introduction of '+t,'Main topic discussion','Problems and suggestions','Decision making','Task assignment'];$('agenda').value=p.map((v,i)=>(i+1)+'. '+v).join('\n');if(!$('description').value)$('description').value='Meeting for '+t}
+function startVoiceTyping(id){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR)return alert('Use Google Chrome');const r=new SR();r.lang='en-IN';alert('Speak now...');r.onresult=e=>{$(id).value=($(id).value?$(id).value+' ':'')+e.results[0][0].transcript};r.start()}
+function copyInvite(i){const m=meetings[i];navigator.clipboard.writeText('Meeting Invite\nTitle: '+clean(m.title)+'\nDate: '+clean(m.date)+'\nTime: '+clean(m.time)+(m.link?'\nLink: '+m.link:'')).then(()=>alert('Invite Copied!'))}
+function renderCalendar(){const today=new Date().toISOString().slice(0,10);const s=[...meetings].sort((a,b)=>((a.date||'')+(a.time||'')).localeCompare((b.date||'')+(b.time||'')));$('calendarList').innerHTML=s.length?s.map(m=>`<div class="item" style="${m.date===today?'border:2px solid #16a34a;background:#dcfce7;color:#111':''}"><b>${escapeHTML(clean(m.title))}</b><br>${escapeHTML(clean(m.date))} ${escapeHTML(clean(m.time))} | ${escapeHTML(clean(m.type))} | ${getStatus(m)}</div>`).join(''):'<p>No Meeting Found</p>'}
+function downloadPDF(title,text){const w=window.open('','_blank');w.document.write('<html><body style="font-family:Arial;padding:40px"><h2>'+escapeHTML(title)+'</h2><pre style="white-space:pre-wrap">'+escapeHTML(text)+'</pre><script>window.onload=()=>window.print()<\/script></body></html>');w.document.close()}
+function toggleDarkMode(){document.body.classList.toggle('dark');const d=document.body.classList.contains('dark');localStorage.setItem('darkMode',d?'1':'0');$('darkBtn').innerText=d?'Light Mode':'Dark Mode'}
+if(localStorage.getItem('darkMode')==='1'){document.body.classList.add('dark');setTimeout(()=>$('darkBtn').innerText='Light Mode',0)}
+function renderParticipants(){$('participantList').innerHTML=participants.map((p,i)=>`<div class="item">${escapeHTML(p.name)} - ${escapeHTML(p.email)} - ${escapeHTML(p.department)} <button onclick="editParticipant(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="deleteParticipant(${i})" class="red" style="padding:6px 10px">Delete</button> <button onclick="showPage('userchat');openUserChat('${String(p.name).replace(/'/g,"\\'")}')" style="background:#25D366;padding:6px 10px">Chat</button></div>`).join('');$('totalParticipants').innerText=participants.length;renderUserList()}
+function editParticipant(i){editingParticipantIndex=i;$('participantName').value=participants[i].name;$('participantEmail').value=participants[i].email;$('department').value=participants[i].department;$('participantSubmitBtn').innerText='Update Participant';$('cancelParticipantBtn').style.display='inline-block';showPage('participants')}
+function cancelParticipantEdit(){editingParticipantIndex=null;$('participantForm').reset();$('participantSubmitBtn').innerText='Add Participant';$('cancelParticipantBtn').style.display='none'}
+function deleteParticipant(i){participants.splice(i,1);localStorage.setItem('participants',JSON.stringify(participants));renderParticipants()}
+function loadAttendanceMeetings(){const old=$('attendanceMeeting').value;$('attendanceMeeting').innerHTML=meetings.map(m=>`<option>${escapeHTML(m.title)}</option>`).join('');if(old)$('attendanceMeeting').value=old;renderAttendance()}
+function renderAttendance(){const meet=$('attendanceMeeting').value;const list=attendance.map((a,i)=>({a,i})).filter(({a})=>!meet||a.meeting===meet);$('attendanceList').innerHTML='<p><b>Present: '+list.filter(x=>x.a.status==='Present').length+' | Absent: '+list.filter(x=>x.a.status==='Absent').length+'</b></p>'+list.map(({a,i})=>`<div class="item"><b>${escapeHTML(a.name)}</b> - ${escapeHTML(a.status)} - ${escapeHTML(a.meeting)} <button onclick="editAttendance(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="toggleAttendance(${i})" style="background:#64748b;padding:6px 10px">Change</button> <button onclick="deleteAttendance(${i})" class="red" style="padding:6px 10px">Delete</button></div>`).join('')}
+function editAttendance(i){editingAttendanceIndex=i;$('attendanceMeeting').value=attendance[i].meeting;$('attendanceName').value=attendance[i].name;$('attendanceStatus').value=attendance[i].status;$('attendanceSubmitBtn').innerText='Update Attendance';$('cancelAttendanceBtn').style.display='inline-block'}
+function cancelAttendanceEdit(){editingAttendanceIndex=null;$('attendanceForm').reset();$('attendanceSubmitBtn').innerText='Add Attendance';$('cancelAttendanceBtn').style.display='none'}
+function toggleAttendance(i){attendance[i].status=attendance[i].status==='Present'?'Absent':'Present';localStorage.setItem('attendance',JSON.stringify(attendance));renderAttendance()}
+function deleteAttendance(i){attendance.splice(i,1);localStorage.setItem('attendance',JSON.stringify(attendance));renderAttendance()}
+function renderTasks(){$('taskList').innerHTML=tasks.length?tasks.map((t,i)=>`<div class="item"><input type="checkbox" ${t.done?'checked':''} onchange="toggleTask(${i})" style="width:auto"> <span style="${t.done?'text-decoration:line-through':''}"><b>${escapeHTML(t.text)}</b>${t.person?' - '+escapeHTML(t.person):''}</span> <button onclick="editTask(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="deleteTask(${i})" class="red" style="padding:6px 10px">Delete</button></div>`).join(''):'<p>No Task Added</p>';renderChart()}
+function editTask(i){editingTaskIndex=i;$('taskText').value=tasks[i].text;$('taskPerson').value=tasks[i].person||'';$('taskSubmitBtn').innerText='Update Task';$('cancelTaskBtn').style.display='inline-block'}
+function cancelTaskEdit(){editingTaskIndex=null;$('taskForm').reset();$('taskSubmitBtn').innerText='Add Task';$('cancelTaskBtn').style.display='none'}
+function toggleTask(i){tasks[i].done=!tasks[i].done;localStorage.setItem('tasks',JSON.stringify(tasks));renderTasks()}
+function deleteTask(i){tasks.splice(i,1);localStorage.setItem('tasks',JSON.stringify(tasks));renderTasks()}
+function renderMinutes(){$('minutesList').innerHTML=minutes.map((m,i)=>`<div class="item"><b>${escapeHTML(m.title)}</b><p>${escapeHTML(m.text)}</p><button onclick="editMinutes(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="deleteMinutes(${i})" class="red" style="padding:6px 10px">Delete</button> <button onclick="downloadPDF(minutes[${i}].title,minutes[${i}].text)" style="background:#16a34a;padding:6px 10px">Download PDF</button></div>`).join('')}
+function editMinutes(i){editingMinutesIndex=i;$('minutesTitle').value=minutes[i].title;$('minutesText').value=minutes[i].text;$('minutesSubmitBtn').innerText='Update Minutes';$('cancelMinutesBtn').style.display='inline-block'}
+function cancelMinutesEdit(){editingMinutesIndex=null;$('minutesForm').reset();$('minutesSubmitBtn').innerText='Save Minutes';$('cancelMinutesBtn').style.display='none'}
+function deleteMinutes(i){minutes.splice(i,1);localStorage.setItem('minutes',JSON.stringify(minutes));renderMinutes()}
+function renderSummaries(){$('summaryList').innerHTML=summaries.map((s,i)=>`<div class="item"><b>${escapeHTML(s.title)}</b><p>${escapeHTML(s.text)}</p><button onclick="editSummary(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="deleteSummary(${i})" class="red" style="padding:6px 10px">Delete</button> <button onclick="downloadPDF(summaries[${i}].title,summaries[${i}].text)" style="background:#16a34a;padding:6px 10px">Download PDF</button></div>`).join('')}
+function editSummary(i){editingSummaryIndex=i;$('summaryTitle').value=summaries[i].title;$('summaryText').value=summaries[i].text;$('summarySubmitBtn').innerText='Update Summary';$('cancelSummaryBtn').style.display='inline-block'}
+function cancelSummaryEdit(){editingSummaryIndex=null;$('summaryForm').reset();$('summarySubmitBtn').innerText='Save Summary';$('cancelSummaryBtn').style.display='none'}
+function deleteSummary(i){summaries.splice(i,1);localStorage.setItem('summaries',JSON.stringify(summaries));renderSummaries()}
+function renderDocuments(){$('documentList').innerHTML=documents.map((d,i)=>`<div class="item">${escapeHTML(d)} <button onclick="editDocument(${i})" style="background:#f59e0b;padding:6px 10px">Edit</button> <button onclick="deleteDocument(${i})" class="red" style="padding:6px 10px">Delete</button></div>`).join('');$('totalDocuments').innerText=documents.length}
+function editDocument(i){editingDocumentIndex=i;$('documentName').value=documents[i];$('documentSubmitBtn').innerText='Update Document';$('cancelDocumentBtn').style.display='inline-block'}
+function cancelDocumentEdit(){editingDocumentIndex=null;$('documentForm').reset();$('documentSubmitBtn').innerText='Upload Document';$('cancelDocumentBtn').style.display='none'}
+function deleteDocument(i){documents.splice(i,1);localStorage.setItem('documents',JSON.stringify(documents));renderDocuments()}
+$('meetingForm').addEventListener('submit',async e=>{e.preventDefault();if($('type').value==='Online'&&!$('link').value.trim())return alert('Please enter meeting link.');const meeting={title:$('title').value.trim(),date:$('date').value,time:$('time').value,type:$('type').value,link:$('link').value.trim(),location:$('location').value.trim(),emails:$('emails').value.trim(),reminder:$('reminder').value,agenda:$('agenda').value.trim(),priority:$('priority').value,description:$('description').value.trim(),status:editingIndex!==null?getStatus(meetings[editingIndex]):'Pending'};if(editingId){try{await fetch('/api/meetings/'+editingId,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(meeting)})}catch(err){}meeting.id=editingId;meetings[editingIndex]=meeting;alert('Meeting Updated!');editingIndex=null;editingId=null;$('meetingSubmitBtn').innerText='Schedule Meeting';$('cancelEditBtn').style.display='none'}else{try{const r=await fetch('/api/meetings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(meeting)});const d=await r.json();if(d.success)meeting.id=d.meeting.id}catch(err){}meetings.push(meeting);alert('Meeting scheduled successfully!')}localStorage.setItem('meetings',JSON.stringify(meetings));displayMeetings();loadAttendanceMeetings();e.target.reset();changeType();showPage('meetings')});
+$('participantForm').addEventListener('submit',e=>{e.preventDefault();const d={name:$('participantName').value.trim(),email:$('participantEmail').value.trim(),department:$('department').value.trim()};if(editingParticipantIndex!==null){participants[editingParticipantIndex]=d;cancelParticipantEdit()}else{participants.push(d);e.target.reset()}localStorage.setItem('participants',JSON.stringify(participants));renderParticipants()});
+$('attendanceForm').addEventListener('submit',e=>{e.preventDefault();const d={meeting:$('attendanceMeeting').value,name:$('attendanceName').value.trim(),status:$('attendanceStatus').value};if(editingAttendanceIndex!==null){attendance[editingAttendanceIndex]=d;cancelAttendanceEdit()}else{attendance.push(d);e.target.reset()}localStorage.setItem('attendance',JSON.stringify(attendance));renderAttendance()});
+$('taskForm').addEventListener('submit',e=>{e.preventDefault();if(editingTaskIndex!==null){tasks[editingTaskIndex].text=$('taskText').value.trim();tasks[editingTaskIndex].person=$('taskPerson').value.trim();cancelTaskEdit()}else{tasks.push({text:$('taskText').value.trim(),person:$('taskPerson').value.trim(),done:false});e.target.reset()}localStorage.setItem('tasks',JSON.stringify(tasks));renderTasks()});
+$('minutesForm').addEventListener('submit',e=>{e.preventDefault();const d={title:$('minutesTitle').value,text:$('minutesText').value};if(editingMinutesIndex!==null){minutes[editingMinutesIndex]=d;cancelMinutesEdit()}else{minutes.push(d);e.target.reset()}localStorage.setItem('minutes',JSON.stringify(minutes));renderMinutes()});
+$('summaryForm').addEventListener('submit',e=>{e.preventDefault();const d={title:$('summaryTitle').value,text:$('summaryText').value};if(editingSummaryIndex!==null){summaries[editingSummaryIndex]=d;cancelSummaryEdit()}else{summaries.push(d);e.target.reset()}localStorage.setItem('summaries',JSON.stringify(summaries));renderSummaries()});
+$('documentForm').addEventListener('submit',e=>{e.preventDefault();if(editingDocumentIndex!==null){documents[editingDocumentIndex]=$('documentName').value.trim();cancelDocumentEdit()}else{const f=$('documentFile').files[0];const name=$('documentName').value.trim()||(f?f.name:'');if(!name)return alert('Please select Document');documents.push(name);e.target.reset()}localStorage.setItem('documents',JSON.stringify(documents));renderDocuments()});
+function getLocation(){if(!navigator.geolocation)return $('locationMessage').innerText='Location not supported.';navigator.geolocation.getCurrentPosition(p=>{$('location').value=p.coords.latitude+', '+p.coords.longitude;$('locationMessage').innerHTML=`<a target="_blank" href="https://www.google.com/maps?q=${p.coords.latitude},${p.coords.longitude}">Open Location on Google Maps</a>`},()=>$('locationMessage').innerText='Location permission denied.')}
+$('privateChatInput').addEventListener('keypress',e=>{if(e.key==='Enter'){e.preventDefault();sendPrivateMessage()}});
+loadMeetingsFromDB();renderParticipants();renderMinutes();renderSummaries();renderDocuments();renderTasks();renderAttendance();loadRegisteredUsers();joinMyRoom();changeType();setInterval(checkReminders,30000);
 </script>
 </body>
 </html>
