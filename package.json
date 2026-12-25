@@ -14,5 +14,6 @@
   "express-session": "^1.18.0",
   "bcryptjs": "^2.4.3",
   "dotenv": "^16.4.5"
+ "nodemailer": "^6.9.14",
 }
 } 
