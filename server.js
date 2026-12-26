@@ -25,6 +25,15 @@ pool.query(`CREATE TABLE IF NOT EXISTS messages (
   created_at TIMESTAMP DEFAULT NOW()
 )`).catch(e => console.log("Messages table error:", e.message));
 
+pool.query(`CREATE TABLE IF NOT EXISTS meetings (
+  id SERIAL PRIMARY KEY,
+  title TEXT,
+  date TEXT,
+  time TEXT,
+  host TEXT,
+  created_at TIMESTAMP DEFAULT NOW()
+)`).catch(e => console.log("Meetings table error:", e.message));
+
 const otps = {};
 const resets = {};
 const hash = p => crypto.createHash("sha256").update(p).digest("hex");
@@ -169,6 +178,38 @@ app.post("/send-message", async (req, res) => {
       "INSERT INTO messages (sender, receiver, text) VALUES ($1,$2,$3)",
       [sender, receiver, text]
     );
+    res.json({ ok:true });
+  } catch (e) {
+    res.json({ ok:false });
+  }
+});
+
+app.post("/create-meeting", async (req, res) => {
+  try {
+    const { title, date, time, host } = req.body;
+    if (!title || !date || !time) return res.json({ ok:false, msg:"Please fill all fields" });
+    await pool.query(
+      "INSERT INTO meetings (title, date, time, host) VALUES ($1,$2,$3,$4)",
+      [title, date, time, host]
+    );
+    res.json({ ok:true, msg:"Meeting scheduled" });
+  } catch (e) {
+    res.json({ ok:false, msg:"Meeting could not be saved" });
+  }
+});
+
+app.get("/meetings", async (req, res) => {
+  try {
+    const r = await pool.query("SELECT * FROM meetings ORDER BY date, time");
+    res.json({ ok:true, meetings:r.rows });
+  } catch (e) {
+    res.json({ ok:false, meetings:[] });
+  }
+});
+
+app.post("/delete-meeting", async (req, res) => {
+  try {
+    await pool.query("DELETE FROM meetings WHERE id=$1", [req.body.id]);
     res.json({ ok:true });
   } catch (e) {
     res.json({ ok:false });
@@ -327,12 +368,12 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
   <div class="logo">AI Meeting</div>
   <div class="menu">
     <a class="active">Dashboard</a>
-    <a onclick="alert('Schedule Meeting have banavsu')">Schedule Meeting</a>
-    <a onclick="alert('My Meetings have banavsu')">My Meetings</a>
+    <a onclick="location.href='/schedule'">Schedule Meeting</a>
+    <a onclick="location.href='/my-meetings'">My Meetings</a>
     <a onclick="location.href='/chats'">Group Chat</a>
     <a onclick="location.href='/chats'">Participants</a>
-    <a onclick="alert('AI Summary have banavsu')">AI Summary</a>
-    <a onclick="alert('Settings have banavsu')">Settings</a>
+    <a onclick="alert('AI Summary is coming soon')">AI Summary</a>
+    <a onclick="alert('Settings is coming soon')">Settings</a>
     <a onclick="localStorage.clear();location.href='/'">Logout</a>
   </div>
 </div>
@@ -353,8 +394,8 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
   </div>
 
   <div class="stats">
-    <div class="stat"><h2>0</h2><p>Total Meetings</p></div>
-    <div class="stat"><h2>0</h2><p>Upcoming</p></div>
+    <div class="stat"><h2 id="totalMeetings">0</h2><p>Total Meetings</p></div>
+    <div class="stat"><h2 id="upcoming">0</h2><p>Upcoming</p></div>
     <div class="stat"><h2 id="participants">1</h2><p>Participants</p></div>
     <div class="stat"><h2>0</h2><p>AI Summaries</p></div>
   </div>
@@ -362,10 +403,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
   <div class="cols">
     <div class="panel">
       <h3>Upcoming Meetings</h3>
-      <div class="meeting">
-        <div><b>No meetings scheduled</b><small>Create your first meeting</small></div>
-        <button class="join" onclick="alert('Meeting have banavsu')">Create</button>
-      </div>
+      <div id="meetingList">Loading...</div>
     </div>
     <div class="panel">
       <h3>Recent Activity</h3>
@@ -375,9 +413,9 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
   </div>
 
   <div class="quick">
-    <button onclick="alert('Meeting have banavsu')">Create Meeting</button>
-    <button onclick="alert('Join Meeting have banavsu')">Join Meeting</button>
-    <button onclick="alert('Schedule Meeting have banavsu')">Schedule</button>
+    <button onclick="location.href='/schedule'">Create Meeting</button>
+    <button onclick="alert('Join Meeting is coming soon')">Join Meeting</button>
+    <button onclick="location.href='/schedule'">Schedule</button>
     <button onclick="location.href='/chats'">Chat</button>
   </div>
 </div>
@@ -392,6 +430,117 @@ document.getElementById("avatar").innerText = name.charAt(0).toUpperCase();
 fetch("/users?me=" + encodeURIComponent(email))
   .then(r => r.json())
   .then(d => document.getElementById("participants").innerText = d.users.length + 1);
+fetch("/meetings")
+  .then(r => r.json())
+  .then(d => {
+    const today = new Date().toISOString().slice(0,10);
+    const upcoming = d.meetings.filter(m => m.date >= today);
+    document.getElementById("totalMeetings").innerText = d.meetings.length;
+    document.getElementById("upcoming").innerText = upcoming.length;
+    const box = document.getElementById("meetingList");
+    if(!upcoming.length){
+      box.innerHTML = "<div class='meeting'><div><b>No meetings scheduled</b><small>Create your first meeting</small></div><button class='join' onclick=\\"location.href='/schedule'\\">Create</button></div>";
+      return;
+    }
+    box.innerHTML = "";
+    upcoming.slice(0,5).forEach(m => {
+      const div = document.createElement("div");
+      div.className = "meeting";
+      div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small></div><button class='join'>Join</button>";
+      div.querySelector("b").innerText = m.title;
+      div.querySelector("button").onclick = () => alert("Join Meeting is coming soon");
+      box.appendChild(div);
+    });
+  });
+</script></body></html>`));
+
+app.get("/schedule", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Schedule Meeting</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;align-items:center;min-height:100vh}
+.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:420px;box-shadow:0 14px 30px rgba(99,102,241,.2)}
+h2{margin:0 0 6px;color:#1e293b}
+p{color:#64748b;margin:0 0 18px}
+label{display:block;font-size:14px;font-weight:600;color:#334155;margin:14px 0 6px}
+input{width:100%;padding:13px;border:1px solid #e2e8f0;border-radius:10px;box-sizing:border-box;font-size:15px}
+button{width:100%;padding:14px;margin-top:22px;border:0;border-radius:10px;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.back{background:#f1f5f9;color:#334155;margin-top:10px}
+#msg{color:#16a34a;text-align:center;min-height:20px}
+</style></head><body>
+<div class="box">
+<h2>Schedule Meeting</h2>
+<p>Fill the details and save your meeting.</p>
+<label>Meeting Title</label>
+<input id="title" placeholder="Example: Project Discussion">
+<label>Date</label>
+<input id="date" type="date">
+<label>Time</label>
+<input id="time" type="time">
+<button onclick="save()">Schedule Meeting</button>
+<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
+<p id="msg"></p>
+</div>
+<script>
+if(!localStorage.getItem("email")) location.href = "/";
+async function save(){
+  const title = document.getElementById("title").value.trim();
+  const date = document.getElementById("date").value;
+  const time = document.getElementById("time").value;
+  const r = await fetch("/create-meeting", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ title, date, time, host:localStorage.getItem("email") })
+  });
+  const d = await r.json();
+  document.getElementById("msg").innerText = d.msg;
+  if(d.ok) setTimeout(() => location.href = "/dashboard", 900);
+}
+</script></body></html>`));
+
+app.get("/my-meetings", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Meetings</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
+.wrap{width:94%;max-width:640px;margin:26px 0}
+h2{color:#1e293b}
+.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;justify-content:space-between;align-items:center}
+.card b{color:#1e293b}
+.card small{color:#64748b;display:block;margin-top:4px}
+.del{background:#fee2e2;color:#dc2626;border:0;padding:9px 16px;border-radius:9px;cursor:pointer}
+.back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
+</style></head><body>
+<div class="wrap">
+<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
+<h2>My Meetings</h2>
+<div id="list">Loading...</div>
+</div>
+<script>
+if(!localStorage.getItem("email")) location.href = "/";
+async function load(){
+  const r = await fetch("/meetings");
+  const d = await r.json();
+  const box = document.getElementById("list");
+  if(!d.meetings.length){ box.innerHTML = "<p>No meetings yet.</p>"; return; }
+  box.innerHTML = "";
+  d.meetings.forEach(m => {
+    const div = document.createElement("div");
+    div.className = "card";
+    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small></div><button class='del'>Delete</button>";
+    div.querySelector("b").innerText = m.title;
+    div.querySelector("button").onclick = async () => {
+      await fetch("/delete-meeting", {
+        method:"POST",
+        headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ id:m.id })
+      });
+      load();
+    };
+    box.appendChild(div);
+  });
+}
+load();
 </script></body></html>`));
 
 app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
@@ -463,7 +612,7 @@ async function loadUsers(){
   const d = await r.json();
   const box = document.getElementById("list");
   if(!d.users.length){
-    box.innerHTML = "<p style='padding:16px'>Haji bijo koi user nathi. Bija ne account banavva kaho.</p>";
+    box.innerHTML = "<p style='padding:16px'>No other users yet. Ask someone to create an account.</p>";
     return;
   }
   box.innerHTML = "";
