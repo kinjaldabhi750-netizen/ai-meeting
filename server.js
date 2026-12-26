@@ -1431,6 +1431,22 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
     </div>
     <div id="msgs"></div>
     <div id="msgMenu"></div>
+    <div id="contactBox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;align-items:center;justify-content:center">
+      <div style="background:#fff;width:92%;max-width:380px;border-radius:14px;padding:24px">
+        <h3 style="margin:0 0 16px;color:#111b21">New Contact</h3>
+        <input id="cName" placeholder="Contact ka naam, jaise BHAI"
+          style="width:100%;padding:13px;border:1px solid #ddd;border-radius:10px;margin-bottom:12px;font-size:15px">
+        <input id="cEmail" type="email" placeholder="Uska email"
+          style="width:100%;padding:13px;border:1px solid #ddd;border-radius:10px;font-size:15px">
+        <p id="cMsg" style="color:#dc2626;min-height:18px;margin:10px 0 0"></p>
+        <div style="display:flex;gap:10px;margin-top:14px">
+          <button onclick="closeContact()"
+            style="flex:1;padding:13px;border:0;border-radius:24px;background:#f0f2f5;cursor:pointer">Cancel</button>
+          <button onclick="saveContact()"
+            style="flex:1;padding:13px;border:0;border-radius:24px;background:#00a884;color:#fff;font-weight:600;cursor:pointer">Save</button>
+        </div>
+      </div>
+    </div>
     <div id="replyBar"><div class="inner"><span id="replyText"></span><button onclick="cancelReply()">X</button></div></div>
     <div id="emojis"></div>
     <div id="attach">
@@ -1474,17 +1490,32 @@ fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
   box.innerHTML = d.photo ? "<img src='" + d.photo + "'>" :
     (localStorage.getItem("name") || "?").charAt(0).toUpperCase();
 });
-async function addContact(){
-  const savedName = prompt("Contact ka naam likho, jaise BHAI ya Rahul");
-  if(!savedName) return;
-  const email = prompt("Uska email likho, jis email se usne account banaya hai");
-  if(!email) return;
+function addContact(){
+  document.getElementById("cName").value = "";
+  document.getElementById("cEmail").value = "";
+  document.getElementById("cMsg").innerText = "";
+  document.getElementById("contactBox").style.display = "flex";
+}
+function closeContact(){
+  document.getElementById("contactBox").style.display = "none";
+}
+async function saveContact(){
+  const savedName = document.getElementById("cName").value.trim();
+  const email = document.getElementById("cEmail").value.trim();
+  if(!savedName || !email){
+    document.getElementById("cMsg").innerText = "Naam aur email dono likho";
+    return;
+  }
   const r = await fetch("/add-contact", {
     method:"POST", headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({ owner:me, email:email.trim(), savedName:savedName.trim() })
+    body:JSON.stringify({ owner:me, email, savedName })
   });
   const d = await r.json();
-  alert(d.msg);
+  if(!d.ok){
+    document.getElementById("cMsg").innerText = d.msg;
+    return;
+  }
+  closeContact();
   loadUsers();
 }
 function setFilter(f){
