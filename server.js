@@ -25,6 +25,10 @@ pool.query(`CREATE TABLE IF NOT EXISTS messages (
   created_at TIMESTAMP DEFAULT NOW()
 )`).catch(e => console.log("Messages table error:", e.message));
 
+pool.query(`ALTER TABLE messages
+  ADD COLUMN IF NOT EXISTS seen BOOLEAN DEFAULT FALSE`
+).catch(e => console.log("Messages seen error:", e.message));
+
 pool.query(`CREATE TABLE IF NOT EXISTS meetings (
   id SERIAL PRIMARY KEY,
   title TEXT,
@@ -42,6 +46,15 @@ pool.query(`ALTER TABLE meetings
   ADD COLUMN IF NOT EXISTS department TEXT,
   ADD COLUMN IF NOT EXISTS location TEXT`
 ).catch(e => console.log("Meetings columns error:", e.message));
+
+pool.query(`CREATE TABLE IF NOT EXISTS summaries (
+  id SERIAL PRIMARY KEY,
+  email TEXT,
+  title TEXT,
+  notes TEXT,
+  summary TEXT,
+  created_at TIMESTAMP DEFAULT NOW()
+)`).catch(e => console.log("Summaries table error:", e.message));
 
 const otps = {};
 const resets = {};
@@ -143,6 +156,31 @@ app.post("/reset-password", async (req, res) => {
   }
 });
 
+app.post("/update-name", async (req, res) => {
+  try {
+    const { email, name } = req.body;
+    if (!name) return res.json({ ok:false, msg:"Please enter your name" });
+    await pool.query("UPDATE app_users SET name=$1 WHERE email=$2", [name, email]);
+    res.json({ ok:true, msg:"Name updated", name });
+  } catch (e) {
+    res.json({ ok:false, msg:"Name could not be updated" });
+  }
+});
+
+app.post("/change-password", async (req, res) => {
+  try {
+    const { email, currentPassword, newPassword } = req.body;
+    const u = await findUser(email);
+    if (!u || u.password !== hash(currentPassword || ""))
+      return res.json({ ok:false, msg:"Current password is wrong" });
+    if (!newPassword) return res.json({ ok:false, msg:"Please enter a new password" });
+    await pool.query("UPDATE app_users SET password=$1 WHERE email=$2", [hash(newPassword), email]);
+    res.json({ ok:true, msg:"Password changed" });
+  } catch (e) {
+    res.json({ ok:false, msg:"Password could not be changed" });
+  }
+});
+
 app.get("/users", async (req, res) => {
   try {
     const me = req.query.me || "";
@@ -167,8 +205,12 @@ app.get("/users", async (req, res) => {
 
 app.get("/messages", async (req, res) => {
   try {
+    await pool.query(
+      "UPDATE messages SET seen=TRUE WHERE sender=$1 AND receiver=$2 AND seen=FALSE",
+      [req.query.other, req.query.me]
+    );
     const r = await pool.query(
-      `SELECT sender, receiver, text, created_at FROM messages
+      `SELECT sender, receiver, text, created_at, seen FROM messages
        WHERE (sender=$1 AND receiver=$2) OR (sender=$2 AND receiver=$1)
        ORDER BY id`,
       [req.query.me, req.query.other]
@@ -228,6 +270,49 @@ app.post("/delete-meeting", async (req, res) => {
     res.json({ ok:true });
   } catch (e) {
     res.json({ ok:false });
+  }
+});
+
+function makeSummary(text) {
+  const sentences = text.replace(/\s+/g, " ").match(/[^.!?]+[.!?]+/g) || [text];
+  const clean = sentences.map(s => s.trim()).filter(s => s.length > 15);
+  if (clean.length <= 3) return clean.map(s => "- " + s).join("\n");
+  const words = {};
+  text.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ")
+    .forEach(w => { if (w.length > 3) words[w] = (words[w] || 0) + 1; });
+  const scored = clean.map((s, i) => ({
+    s, i,
+    score: s.toLowerCase().split(" ").reduce((a, w) => a + (words[w] || 0), 0)
+  }));
+  return scored.sort((a, b) => b.score - a.score).slice(0, 3)
+    .sort((a, b) => a.i - b.i).map(x => "- " + x.s).join("\n");
+}
+
+app.post("/summarize", async (req, res) => {
+  try {
+    const { email, title, notes } = req.body;
+    if (!notes || notes.trim().length < 30)
+      return res.json({ ok:false, msg:"Please write longer meeting notes" });
+    const summary = makeSummary(notes);
+    await pool.query(
+      "INSERT INTO summaries (email, title, notes, summary) VALUES ($1,$2,$3,$4)",
+      [email, title || "Meeting Summary", notes, summary]
+    );
+    res.json({ ok:true, summary });
+  } catch (e) {
+    res.json({ ok:false, msg:"Summary could not be made" });
+  }
+});
+
+app.get("/summaries", async (req, res) => {
+  try {
+    const r = await pool.query(
+      "SELECT * FROM summaries WHERE email=$1 ORDER BY id DESC",
+      [req.query.me]
+    );
+    res.json({ ok:true, summaries:r.rows });
+  } catch (e) {
+    res.json({ ok:false, summaries:[] });
   }
 });
 
@@ -387,8 +472,8 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
     <a onclick="location.href='/all-meetings'">All Meetings</a>
     <a onclick="location.href='/chats'">Group Chat</a>
     <a onclick="location.href='/participants'">Participants</a>
-    <a onclick="alert('AI Summary is coming soon')">AI Summary</a>
-    <a onclick="alert('Settings is coming soon')">Settings</a>
+    <a onclick="location.href='/ai-summary'">AI Summary</a>
+    <a onclick="location.href='/settings'">Settings</a>
     <a onclick="localStorage.clear();location.href='/'">Logout</a>
   </div>
 </div>
@@ -412,7 +497,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
     <div class="stat"><h2 id="totalMeetings">0</h2><p>Total Meetings</p></div>
     <div class="stat"><h2 id="upcoming">0</h2><p>Upcoming</p></div>
     <div class="stat"><h2 id="participants">1</h2><p>Participants</p></div>
-    <div class="stat"><h2>0</h2><p>AI Summaries</p></div>
+    <div class="stat"><h2 id="summaryCount">0</h2><p>AI Summaries</p></div>
   </div>
 
   <div class="cols">
@@ -445,6 +530,9 @@ document.getElementById("avatar").innerText = name.charAt(0).toUpperCase();
 fetch("/users?me=" + encodeURIComponent(email))
   .then(r => r.json())
   .then(d => document.getElementById("participants").innerText = d.users.length + 1);
+fetch("/summaries?me=" + encodeURIComponent(email))
+  .then(r => r.json())
+  .then(d => document.getElementById("summaryCount").innerText = d.summaries.length);
 fetch("/meetings")
   .then(r => r.json())
   .then(d => {
@@ -696,6 +784,149 @@ fetch("/users?me=" + encodeURIComponent(me))
   });
 </script></body></html>`));
 
+app.get("/ai-summary", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Summary</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;padding:24px 0}
+.wrap{width:94%;max-width:680px}
+.box{background:#fff;padding:28px;border-radius:18px;box-shadow:0 14px 30px rgba(99,102,241,.15)}
+h2{margin:0 0 6px;color:#1e293b}
+p{color:#64748b}
+label{display:block;font-size:14px;font-weight:600;color:#334155;margin:14px 0 6px}
+input,textarea{width:100%;padding:13px;border:1px solid #e2e8f0;border-radius:10px;box-sizing:border-box;font-size:15px;font-family:inherit}
+textarea{min-height:170px;resize:vertical}
+button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.back{width:auto;padding:12px 22px;margin:0 0 16px}
+#result{display:none;background:#eef2ff;border-radius:12px;padding:18px;margin-top:18px;white-space:pre-line;color:#1e293b;line-height:1.6}
+#msg{color:#dc2626;text-align:center}
+.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05)}
+.card b{color:#1e293b}
+.card div{white-space:pre-line;color:#334155;margin-top:8px;line-height:1.6}
+</style></head><body>
+<div class="wrap">
+<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
+<div class="box">
+<h2>AI Summary</h2>
+<p>Paste your meeting notes and get a short summary.</p>
+<label>Meeting Title</label>
+<input id="title" placeholder="Example: Project Discussion">
+<label>Meeting Notes</label>
+<textarea id="notes" placeholder="Write or paste the full meeting notes here..."></textarea>
+<button onclick="generate()">Generate Summary</button>
+<p id="msg"></p>
+<div id="result"></div>
+</div>
+<h2 style="margin-top:26px">Saved Summaries</h2>
+<div id="list">Loading...</div>
+</div>
+<script>
+const me = localStorage.getItem("email");
+if(!me) location.href = "/";
+async function generate(){
+  const r = await fetch("/summarize", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      email:me,
+      title:document.getElementById("title").value.trim(),
+      notes:document.getElementById("notes").value.trim()
+    })
+  });
+  const d = await r.json();
+  if(!d.ok){ document.getElementById("msg").innerText = d.msg; return; }
+  document.getElementById("msg").innerText = "";
+  const box = document.getElementById("result");
+  box.style.display = "block";
+  box.innerText = d.summary;
+  load();
+}
+async function load(){
+  const r = await fetch("/summaries?me=" + encodeURIComponent(me));
+  const d = await r.json();
+  const box = document.getElementById("list");
+  if(!d.summaries.length){ box.innerHTML = "<p>No summaries yet.</p>"; return; }
+  box.innerHTML = "";
+  d.summaries.forEach(s => {
+    const div = document.createElement("div");
+    div.className = "card";
+    div.innerHTML = "<b></b><div></div>";
+    div.querySelector("b").innerText = s.title;
+    div.querySelector("div").innerText = s.summary;
+    box.appendChild(div);
+  });
+}
+load();
+</script></body></html>`));
+
+app.get("/settings", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Settings</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;padding:24px 0}
+.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:460px;box-shadow:0 14px 30px rgba(99,102,241,.2)}
+h2{margin:0 0 6px;color:#1e293b}
+h3{color:#1e293b;margin:26px 0 0}
+p{color:#64748b}
+label{display:block;font-size:14px;font-weight:600;color:#334155;margin:14px 0 6px}
+input{width:100%;padding:13px;border:1px solid #e2e8f0;border-radius:10px;box-sizing:border-box;font-size:15px}
+input:disabled{background:#f8fafc;color:#64748b}
+button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.back{background:#f1f5f9;color:#334155}
+#msg{color:#16a34a;text-align:center;min-height:20px}
+</style></head><body>
+<div class="box">
+<h2>Settings</h2>
+<p>Update your profile and password.</p>
+
+<label>Full Name</label>
+<input id="name">
+<label>Email</label>
+<input id="email" disabled>
+<button onclick="saveName()">Save Name</button>
+
+<h3>Change Password</h3>
+<label>Current Password</label>
+<input id="currentPassword" type="password" placeholder="Enter current password">
+<label>New Password</label>
+<input id="newPassword" type="password" placeholder="Enter new password">
+<button onclick="savePassword()">Change Password</button>
+
+<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
+<p id="msg"></p>
+</div>
+<script>
+const me = localStorage.getItem("email");
+if(!me) location.href = "/";
+document.getElementById("name").value = localStorage.getItem("name") || "";
+document.getElementById("email").value = me;
+const say = t => document.getElementById("msg").innerText = t;
+async function post(url, data){
+  const r = await fetch(url, {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify(data)
+  });
+  return r.json();
+}
+async function saveName(){
+  const d = await post("/update-name", {
+    email:me,
+    name:document.getElementById("name").value.trim()
+  });
+  say(d.msg);
+  if(d.ok) localStorage.setItem("name", d.name);
+}
+async function savePassword(){
+  const d = await post("/change-password", {
+    email:me,
+    currentPassword:document.getElementById("currentPassword").value,
+    newPassword:document.getElementById("newPassword").value
+  });
+  say(d.msg);
+}
+</script></body></html>`));
+
 app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chats</title>
@@ -809,7 +1040,10 @@ async function loadMsgs(){
     span.innerText = m.text;
     const meta = document.createElement("span");
     meta.className = "meta";
-    meta.innerHTML = fmt(m.created_at) + (m.sender === me ? " <span class='tick'>✓✓</span>" : "");
+    meta.innerHTML = fmt(m.created_at) +
+      (m.sender === me
+        ? (m.seen ? " <span class='tick'>✓✓</span>" : " ✓")
+        : "");
     div.appendChild(span);
     div.appendChild(meta);
     box.appendChild(div);
