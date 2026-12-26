@@ -28,8 +28,19 @@ pool.query(`CREATE TABLE IF NOT EXISTS messages (
 
 pool.query(`ALTER TABLE messages
   ADD COLUMN IF NOT EXISTS seen BOOLEAN DEFAULT FALSE,
-  ADD COLUMN IF NOT EXISTS image TEXT`
+  ADD COLUMN IF NOT EXISTS image TEXT,
+  ADD COLUMN IF NOT EXISTS audio TEXT,
+  ADD COLUMN IF NOT EXISTS reply_to TEXT,
+  ADD COLUMN IF NOT EXISTS file_name TEXT,
+  ADD COLUMN IF NOT EXISTS file_data TEXT,
+  ADD COLUMN IF NOT EXISTS deleted BOOLEAN DEFAULT FALSE`
 ).catch(e => console.log("Messages columns error:", e.message));
+
+pool.query(`CREATE TABLE IF NOT EXISTS group_messages (
+  id SERIAL PRIMARY KEY, sender TEXT, sender_name TEXT,
+  text TEXT, image TEXT, audio TEXT,
+  created_at TIMESTAMP DEFAULT NOW()
+)`).catch(e => console.log("Group table error:", e.message));
 
 pool.query(`CREATE TABLE IF NOT EXISTS meetings (
   id SERIAL PRIMARY KEY, title TEXT, date TEXT, time TEXT, host TEXT,
@@ -76,9 +87,7 @@ const sendOTP = (email, otp) =>
 
 setInterval(async () => {
   try {
-    const r = await pool.query(
-      "SELECT * FROM meetings WHERE reminded=FALSE AND host IS NOT NULL"
-    );
+    const r = await pool.query("SELECT * FROM meetings WHERE reminded=FALSE AND host IS NOT NULL");
     for (const m of r.rows) {
       const when = Date.parse(m.date + "T" + m.time + ":00+05:30");
       const diff = when - Date.now();
@@ -100,10 +109,7 @@ app.post("/send-otp", async (req, res) => {
     otps[email] = { otp, time: Date.now(), name, pass: hash(password) };
     await sendOTP(email, otp);
     res.json({ ok:true, msg:"OTP sent. Please check your email." });
-  } catch (e) {
-    console.log("OTP error:", e.message);
-    res.json({ ok:false, msg:"OTP could not be sent. Please try again." });
-  }
+  } catch (e) { res.json({ ok:false, msg:"OTP could not be sent. Please try again." }); }
 });
 
 app.post("/verify-otp", async (req, res) => {
@@ -117,9 +123,7 @@ app.post("/verify-otp", async (req, res) => {
       [data.name, email, data.pass]);
     delete otps[email];
     res.json({ ok:true, msg:"Account created. Now please login." });
-  } catch (e) {
-    res.json({ ok:false, msg:"Account could not be saved. Please try again." });
-  }
+  } catch (e) { res.json({ ok:false, msg:"Account could not be saved. Please try again." }); }
 });
 
 app.post("/login", async (req, res) => {
@@ -196,10 +200,9 @@ app.get("/me", async (req, res) => {
 
 app.post("/ping", async (req, res) => {
   try {
-    const { email, typingTo } = req.body;
     await pool.query(
       "UPDATE app_users SET last_seen=NOW(), typing_to=$1, typing_at=NOW() WHERE email=$2",
-      [typingTo || null, email]
+      [req.body.typingTo || null, req.body.email]
     );
     res.json({ ok:true });
   } catch (e) { res.json({ ok:false }); }
@@ -208,8 +211,7 @@ app.post("/ping", async (req, res) => {
 app.get("/unread", async (req, res) => {
   try {
     const r = await pool.query(
-      "SELECT COUNT(*) AS c FROM messages WHERE receiver=$1 AND seen=FALSE",
-      [req.query.me]
+      "SELECT COUNT(*) AS c FROM messages WHERE receiver=$1 AND seen=FALSE", [req.query.me]
     );
     res.json({ ok:true, count:Number(r.rows[0].c) });
   } catch (e) { res.json({ ok:false, count:0 }); }
@@ -227,8 +229,7 @@ app.get("/users", async (req, res) => {
          WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
          ORDER BY id DESC LIMIT 1) AS last_time
        FROM app_users u WHERE u.email <> $1
-       ORDER BY last_time DESC NULLS LAST, u.name`,
-      [me]
+       ORDER BY last_time DESC NULLS LAST, u.name`, [me]
     );
     res.json({ ok:true, users:r.rows });
   } catch (e) { res.json({ ok:false, users:[] }); }
@@ -241,10 +242,10 @@ app.get("/messages", async (req, res) => {
       [req.query.other, req.query.me]
     );
     const r = await pool.query(
-      `SELECT sender, receiver, text, image, created_at, seen FROM messages
+      `SELECT id, sender, receiver, text, image, audio, reply_to,
+              file_name, file_data, deleted, created_at, seen FROM messages
        WHERE (sender=$1 AND receiver=$2) OR (sender=$2 AND receiver=$1)
-       ORDER BY id`,
-      [req.query.me, req.query.other]
+       ORDER BY id`, [req.query.me, req.query.other]
     );
     res.json({ ok:true, messages:r.rows });
   } catch (e) { res.json({ ok:false, messages:[] }); }
@@ -252,11 +253,44 @@ app.get("/messages", async (req, res) => {
 
 app.post("/send-message", async (req, res) => {
   try {
-    const { sender, receiver, text, image } = req.body;
-    if (!sender || !receiver || (!text && !image)) return res.json({ ok:false });
+    const { sender, receiver, text, image, audio, replyTo, fileName, fileData } = req.body;
+    if (!sender || !receiver || (!text && !image && !audio && !fileData))
+      return res.json({ ok:false });
     await pool.query(
-      "INSERT INTO messages (sender, receiver, text, image) VALUES ($1,$2,$3,$4)",
-      [sender, receiver, text || "", image || null]
+      `INSERT INTO messages (sender, receiver, text, image, audio, reply_to, file_name, file_data)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [sender, receiver, text || "", image || null, audio || null,
+       replyTo || null, fileName || null, fileData || null]
+    );
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.post("/delete-message", async (req, res) => {
+  try {
+    await pool.query(
+      `UPDATE messages SET text='This message was deleted', image=NULL, audio=NULL,
+       file_name=NULL, file_data=NULL, deleted=TRUE WHERE id=$1 AND sender=$2`,
+      [req.body.id, req.body.me]
+    );
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.get("/group-messages", async (req, res) => {
+  try {
+    const r = await pool.query("SELECT * FROM group_messages ORDER BY id");
+    res.json({ ok:true, messages:r.rows });
+  } catch (e) { res.json({ ok:false, messages:[] }); }
+});
+
+app.post("/send-group-message", async (req, res) => {
+  try {
+    const { sender, senderName, text, image, audio } = req.body;
+    if (!sender || (!text && !image && !audio)) return res.json({ ok:false });
+    await pool.query(
+      "INSERT INTO group_messages (sender, sender_name, text, image, audio) VALUES ($1,$2,$3,$4,$5)",
+      [sender, senderName, text || "", image || null, audio || null]
     );
     res.json({ ok:true });
   } catch (e) { res.json({ ok:false }); }
@@ -289,8 +323,7 @@ app.post("/update-meeting", async (req, res) => {
     if (password) {
       await pool.query(
         `UPDATE meetings SET title=$1, date=$2, time=$3, full_name=$4, gender=$5,
-         username=$6, meeting_password=$7, department=$8, location=$9, reminded=FALSE
-         WHERE id=$10`,
+         username=$6, meeting_password=$7, department=$8, location=$9, reminded=FALSE WHERE id=$10`,
         [title, date, time, fullName, gender, username, hash(password), department, location, id]
       );
     } else {
@@ -459,7 +492,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .logo{color:#fff;font-size:20px;font-weight:bold;padding:4px 10px 22px}
 .menu a{display:block;color:#cbd5e1;text-decoration:none;padding:12px 14px;border-radius:10px;margin:4px 0;font-size:15px;cursor:pointer;transition:.2s}
 .menu a:hover{background:rgba(255,255,255,.1);color:#fff;transform:translateX(4px)}
-.menu a.active{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;box-shadow:0 6px 16px rgba(99,102,241,.45)}
+.menu a.active{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff}
 .badge{background:#ef4444;color:#fff;border-radius:12px;padding:1px 8px;font-size:12px;margin-left:6px;display:none}
 .main{flex:1;padding:20px 28px;min-width:0}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:16px}
@@ -469,11 +502,11 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;overflow:hidden}
 .avatar img{width:100%;height:100%;object-fit:cover}
 .darkBtn{border:0;background:#1e293b;color:#fff;padding:11px 16px;border-radius:24px;cursor:pointer}
-.welcome{margin-top:20px;color:#fff;border-radius:18px;padding:32px;box-shadow:0 14px 30px rgba(99,102,241,.35);background:radial-gradient(circle at 88% 15%,rgba(255,255,255,.28) 0 70px,transparent 71px),radial-gradient(circle at 96% 90%,rgba(255,255,255,.18) 0 95px,transparent 96px),linear-gradient(135deg,#6366f1,#8b5cf6 55%,#c026d3)}
+.welcome{margin-top:20px;color:#fff;border-radius:18px;padding:32px;background:radial-gradient(circle at 88% 15%,rgba(255,255,255,.28) 0 70px,transparent 71px),radial-gradient(circle at 96% 90%,rgba(255,255,255,.18) 0 95px,transparent 96px),linear-gradient(135deg,#6366f1,#8b5cf6 55%,#c026d3)}
 .welcome h1{margin:0 0 8px;font-size:30px}
 .welcome p{margin:0;opacity:.92}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:20px}
-.stat{background:#fff;border-radius:16px;padding:22px;box-shadow:0 4px 14px rgba(0,0,0,.05);border-top:5px solid #6366f1;transition:.2s}
+.stat{background:#fff;border-radius:16px;padding:22px;border-top:5px solid #6366f1;transition:.2s}
 .stat:nth-child(2){border-top-color:#22c55e}
 .stat:nth-child(3){border-top-color:#f59e0b}
 .stat:nth-child(4){border-top-color:#ec4899}
@@ -481,7 +514,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .stat h2{margin:0;font-size:30px;color:#1e293b}
 .stat p{margin:5px 0 0;color:#64748b}
 .cols{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-top:20px}
-.panel{background:#fff;border-radius:16px;padding:22px;box-shadow:0 4px 14px rgba(0,0,0,.05)}
+.panel{background:#fff;border-radius:16px;padding:22px}
 .panel h3{margin:0 0 14px;color:#1e293b}
 .meeting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #f1f5f9}
 .meeting b{color:#1e293b}
@@ -509,7 +542,6 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
   .search{display:none}
 }
 </style></head><body>
-
 <div class="sidebar">
   <div class="logo">AI Meeting</div>
   <div class="menu">
@@ -517,14 +549,14 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
     <a onclick="location.href='/schedule'">Schedule Meeting</a>
     <a onclick="location.href='/all-meetings'">All Meetings</a>
     <a onclick="location.href='/calendar'">Calendar</a>
-    <a onclick="location.href='/chats'">Group Chat<span class="badge" id="badge"></span></a>
+    <a onclick="location.href='/group-chat'">Group Chat</a>
+    <a onclick="location.href='/chats'">Chats<span class="badge" id="badge"></span></a>
     <a onclick="location.href='/participants'">Participants</a>
     <a onclick="location.href='/ai-summary'">AI Summary</a>
     <a onclick="location.href='/settings'">Settings</a>
     <a onclick="localStorage.clear();location.href='/'">Logout</a>
   </div>
 </div>
-
 <div class="main">
   <div class="topbar">
     <h2>Dashboard</h2>
@@ -535,19 +567,16 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
       <span id="profileName"></span>
     </div>
   </div>
-
   <div class="welcome">
     <h1 id="welcome"></h1>
     <p>Manage your meetings, chat with participants and get AI summaries.</p>
   </div>
-
   <div class="stats">
     <div class="stat"><h2 id="totalMeetings">0</h2><p>Total Meetings</p></div>
     <div class="stat"><h2 id="upcoming">0</h2><p>Upcoming</p></div>
     <div class="stat"><h2 id="participants">1</h2><p>Participants</p></div>
     <div class="stat"><h2 id="summaryCount">0</h2><p>AI Summaries</p></div>
   </div>
-
   <div class="cols">
     <div class="panel">
       <h3>Upcoming Meetings</h3>
@@ -559,7 +588,6 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
       <div class="activity">Dashboard opened<small>Just now</small></div>
     </div>
   </div>
-
   <div class="quick">
     <button onclick="location.href='/schedule'">Create Meeting</button>
     <button onclick="location.href='/all-meetings'">Join Meeting</button>
@@ -567,7 +595,6 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
     <button onclick="location.href='/chats'">Chat</button>
   </div>
 </div>
-
 <script>
 const name = localStorage.getItem("name") || "";
 const email = localStorage.getItem("email");
@@ -627,8 +654,7 @@ fetch("/meetings").then(r => r.json()).then(d => {
   allMeetings = d.meetings;
   const today = new Date().toISOString().slice(0,10);
   document.getElementById("totalMeetings").innerText = d.meetings.length;
-  document.getElementById("upcoming").innerText =
-    d.meetings.filter(m => m.date >= today).length;
+  document.getElementById("upcoming").innerText = d.meetings.filter(m => m.date >= today).length;
   renderMeetings();
 });
 </script></body></html>`));
@@ -638,7 +664,7 @@ app.get("/schedule", (req, res) => res.send(`<!DOCTYPE html>
 <title>Schedule Meeting</title>
 <style>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;padding:24px 0}
-.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:460px;box-shadow:0 14px 30px rgba(99,102,241,.2)}
+.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:460px}
 h2{margin:0 0 6px;color:#1e293b}
 p{color:#64748b;margin:0 0 10px}
 label{display:block;font-size:14px;font-weight:600;color:#334155;margin:14px 0 6px}
@@ -728,8 +754,7 @@ app.get("/all-meetings", (req, res) => res.send(`<!DOCTYPE html>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
 .wrap{width:94%;max-width:680px;margin:26px 0}
 h2{color:#1e293b}
-.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;justify-content:space-between;align-items:center;gap:10px}
-.card b{color:#1e293b}
+.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .card small{color:#64748b;display:block;margin-top:4px}
 .join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
 .edit{background:#fef3c7;color:#92400e;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
@@ -782,11 +807,11 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 h2{color:#1e293b}
 .back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
 .grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:16px}
-.day{background:#fff;border-radius:12px;padding:14px 6px;text-align:center;color:#334155;box-shadow:0 2px 8px rgba(0,0,0,.04);min-height:52px}
+.day{background:#fff;border-radius:12px;padding:14px 6px;text-align:center;color:#334155;min-height:52px}
 .day.head{background:#312e81;color:#fff;font-weight:600;min-height:auto}
 .day.has{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700}
 .day small{display:block;font-size:10px;margin-top:4px}
-.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05)}
+.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0}
 .card small{color:#64748b;display:block;margin-top:4px}
 </style></head><body>
 <div class="wrap">
@@ -864,7 +889,7 @@ app.get("/participants", (req, res) => res.send(`<!DOCTYPE html>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
 .wrap{width:94%;max-width:640px;margin:26px 0}
 h2{color:#1e293b}
-.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;align-items:center;gap:14px}
+.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;display:flex;align-items:center;gap:14px}
 .avatar{width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:bold;flex-shrink:0;overflow:hidden}
 .avatar img{width:100%;height:100%;object-fit:cover}
 .card small{color:#64748b;display:block;margin-top:3px}
@@ -914,7 +939,7 @@ app.get("/ai-summary", (req, res) => res.send(`<!DOCTYPE html>
 <style>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;padding:24px 0}
 .wrap{width:94%;max-width:680px}
-.box{background:#fff;padding:28px;border-radius:18px;box-shadow:0 14px 30px rgba(99,102,241,.15)}
+.box{background:#fff;padding:28px;border-radius:18px}
 h2{margin:0 0 6px;color:#1e293b}
 p{color:#64748b}
 label{display:block;font-size:14px;font-weight:600;color:#334155;margin:14px 0 6px}
@@ -924,7 +949,7 @@ button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;backg
 .back{width:auto;padding:12px 22px;margin:0 0 16px}
 #result{display:none;background:#eef2ff;border-radius:12px;padding:18px;margin-top:18px;white-space:pre-line;color:#1e293b;line-height:1.6}
 #msg{color:#dc2626;text-align:center}
-.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05)}
+.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0}
 .card div{white-space:pre-line;color:#334155;margin-top:8px;line-height:1.6}
 </style></head><body>
 <div class="wrap">
@@ -986,7 +1011,7 @@ app.get("/settings", (req, res) => res.send(`<!DOCTYPE html>
 <title>Settings</title>
 <style>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;padding:24px 0}
-.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:460px;box-shadow:0 14px 30px rgba(99,102,241,.2)}
+.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:460px}
 h2{margin:0 0 6px;color:#1e293b}
 h3{color:#1e293b;margin:26px 0 0}
 p{color:#64748b}
@@ -1069,13 +1094,143 @@ async function savePassword(){
 }
 </script></body></html>`));
 
+app.get("/group-chat", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Group Chat</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:center}
+#chat{width:100%;max-width:560px;background:#ece5dd;display:flex;flex-direction:column;height:100vh}
+.head{background:#075e54;color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center}
+.head button{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+#msgs{flex:1;overflow-y:auto;padding:14px}
+.bubble{max-width:78%;padding:8px 10px 5px;border-radius:8px;margin:5px 0;width:fit-content;font-size:15px;background:#fff}
+.bubble img{max-width:220px;border-radius:8px;display:block}
+.me{background:#dcf8c6;margin-left:auto}
+.who{font-size:12px;font-weight:bold;color:#128c7e}
+.meta{font-size:11px;color:#667781;text-align:right;margin-left:14px}
+.row{display:flex;gap:6px;padding:8px;background:#f0f0f0;align-items:center}
+.row input[type=text]{flex:1;padding:13px 14px;border:0;border-radius:24px;font-size:16px;outline:none;min-width:0}
+.small{height:46px;padding:0 12px;border-radius:24px;background:#fff;border:0;cursor:pointer;flex-shrink:0}
+.send{height:46px;padding:0 16px;border:0;border-radius:24px;background:#25d366;color:#fff;cursor:pointer}
+#emojis{display:none;background:#fff;padding:10px;font-size:24px}
+#emojis span{cursor:pointer;margin:4px}
+</style></head><body>
+<div id="chat">
+  <div class="head">
+    <button onclick="location.href='/dashboard'">←</button>
+    <div><div style="font-size:18px">Group Chat</div>
+    <div style="font-size:12px;opacity:.85">All participants</div></div>
+  </div>
+  <div id="msgs"></div>
+  <div id="emojis"></div>
+  <div class="row">
+    <button class="small" onclick="toggleEmoji()">Emoji</button>
+    <button class="small" onclick="document.getElementById('photoFile').click()">Photo</button>
+    <button class="small" id="micBtn" onclick="toggleVoice()">Mic</button>
+    <input id="photoFile" type="file" accept="image/*" style="display:none" onchange="sendPhoto()">
+    <input id="text" type="text" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
+    <button class="send" onclick="sendMsg()">Send</button>
+  </div>
+</div>
+<script>
+const me = localStorage.getItem("email");
+const myName = localStorage.getItem("name") || "";
+if(!me) location.href = "/";
+const fmt = t => new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+const emojiBox = document.getElementById("emojis");
+"😀 😂 😍 👍 🙏 ❤️ 🔥 🎉 😢 😮 👏 💯".split(" ").forEach(e => {
+  const s = document.createElement("span");
+  s.innerText = e;
+  s.onclick = () => document.getElementById("text").value += e;
+  emojiBox.appendChild(s);
+});
+function toggleEmoji(){
+  emojiBox.style.display = emojiBox.style.display === "block" ? "none" : "block";
+}
+async function post(data){
+  await fetch("/send-group-message", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ sender:me, senderName:myName, ...data })
+  });
+  loadMsgs();
+}
+async function loadMsgs(){
+  const r = await fetch("/group-messages");
+  const d = await r.json();
+  const box = document.getElementById("msgs");
+  box.innerHTML = "";
+  d.messages.forEach(m => {
+    const div = document.createElement("div");
+    div.className = "bubble" + (m.sender === me ? " me" : "");
+    if(m.sender !== me){
+      const who = document.createElement("div");
+      who.className = "who"; who.innerText = m.sender_name;
+      div.appendChild(who);
+    }
+    if(m.image){
+      const img = document.createElement("img"); img.src = m.image;
+      div.appendChild(img);
+    }
+    if(m.audio){
+      const a = document.createElement("audio");
+      a.controls = true; a.src = m.audio;
+      div.appendChild(a);
+    }
+    const span = document.createElement("span");
+    span.innerText = m.text || "";
+    const meta = document.createElement("span");
+    meta.className = "meta"; meta.innerText = fmt(m.created_at);
+    div.appendChild(span); div.appendChild(meta);
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+function sendMsg(){
+  const input = document.getElementById("text");
+  const text = input.value.trim();
+  if(!text) return;
+  input.value = "";
+  post({ text });
+}
+function sendPhoto(){
+  const file = document.getElementById("photoFile").files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => post({ text:"", image:reader.result });
+  reader.readAsDataURL(file);
+}
+let recorder = null, chunks = [];
+async function toggleVoice(){
+  const btn = document.getElementById("micBtn");
+  if(recorder && recorder.state === "recording"){ recorder.stop(); return; }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    recorder = new MediaRecorder(stream);
+    chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => {
+      btn.innerText = "Mic";
+      stream.getTracks().forEach(t => t.stop());
+      const reader = new FileReader();
+      reader.onload = () => post({ text:"", audio:reader.result });
+      reader.readAsDataURL(new Blob(chunks, { type:"audio/webm" }));
+    };
+    recorder.start();
+    btn.innerText = "Stop";
+  }catch(e){ alert("Please allow microphone permission"); }
+}
+loadMsgs();
+setInterval(loadMsgs, 3000);
+</script></body></html>`));
+
 app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chats</title>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:center}
-#home,#chat{width:100%;max-width:430px;background:#ece5dd;box-shadow:0 0 20px rgba(0,0,0,.4)}
+#home,#chat{width:100%;max-width:430px;background:#ece5dd}
 #home{min-height:100vh}
 .header{background:#075e54;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
 .header h2{margin:0;font-size:20px}
@@ -1092,19 +1247,28 @@ body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:
 .chat-head{background:#075e54;color:#fff;padding:10px 12px;display:flex;align-items:center;gap:10px}
 .chat-head .avatar{width:40px;height:40px;font-size:18px;background:#25d366}
 .back{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+.videoBtn{margin-left:auto;background:#25d366;color:#fff;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
 #msgs{flex:1;overflow-y:auto;padding:14px;background:#ece5dd}
-.bubble{max-width:78%;padding:8px 10px 5px;border-radius:8px;margin:5px 0;width:fit-content;box-shadow:0 1px 1px rgba(0,0,0,.15);font-size:15px}
+.date{text-align:center;margin:12px 0}
+.date span{background:#fff;color:#667781;font-size:12px;padding:5px 12px;border-radius:8px}
+.bubble{max-width:78%;padding:8px 10px 5px;border-radius:8px;margin:5px 0;width:fit-content;font-size:15px;cursor:pointer}
 .bubble img{max-width:220px;border-radius:8px;display:block}
 .me{background:#dcf8c6;margin-left:auto}
 .other{background:#fff}
+.replyIn{background:rgba(0,0,0,.06);border-left:3px solid #25d366;padding:6px 8px;border-radius:6px;font-size:13px;color:#555;margin-bottom:5px}
+.deleted{color:#888;font-style:italic}
 .meta{font-size:11px;color:#667781;text-align:right;margin-left:14px}
 .tick{color:#34b7f1}
-.row{display:flex;gap:8px;padding:8px;background:#f0f0f0;align-items:center}
-.row input[type=text]{flex:1;padding:13px 16px;border:0;border-radius:24px;font-size:16px;outline:none}
-.photoBtn{width:50px;height:50px;border-radius:50%;background:#fff;border:0;font-size:20px;cursor:pointer;flex-shrink:0}
-.send{height:50px;padding:0 18px;border:0;border-radius:24px;background:#25d366;color:#fff;font-size:15px;cursor:pointer}
+.delBtn{background:none;border:0;color:#dc2626;cursor:pointer;font-size:12px}
+#replyBar{display:none;background:#fff;padding:8px 14px;font-size:13px;color:#555;border-top:1px solid #eee}
+#replyBar button{float:right;border:0;background:none;cursor:pointer}
+#emojis{display:none;background:#fff;padding:10px;font-size:24px}
+#emojis span{cursor:pointer;margin:4px}
+.row{display:flex;gap:6px;padding:8px;background:#f0f0f0;align-items:center;flex-wrap:wrap}
+.row input[type=text]{flex:1;padding:13px 14px;border:0;border-radius:24px;font-size:16px;outline:none;min-width:120px}
+.small{height:42px;padding:0 10px;border-radius:24px;background:#fff;border:0;cursor:pointer;font-size:13px}
+.send{height:42px;padding:0 16px;border:0;border-radius:24px;background:#25d366;color:#fff;cursor:pointer}
 </style></head><body>
-
 <div id="home">
   <div class="header">
     <h2><span style="cursor:pointer" onclick="location.href='/dashboard'">←</span> Chats</h2>
@@ -1112,7 +1276,6 @@ body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:
   </div>
   <div id="list"><p style="padding:16px">Loading...</p></div>
 </div>
-
 <div id="chat">
   <div class="chat-head">
     <button class="back" onclick="back()">←</button>
@@ -1121,21 +1284,28 @@ body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:
       <div id="chatName" style="font-size:17px"></div>
       <div id="chatStatus" style="font-size:12px;opacity:.85">offline</div>
     </div>
+    <button class="videoBtn" onclick="videoCall()">Video Call</button>
   </div>
   <div id="msgs"></div>
+  <div id="replyBar"><span id="replyText"></span><button onclick="cancelReply()">X</button></div>
+  <div id="emojis"></div>
   <div class="row">
-    <button class="photoBtn" onclick="document.getElementById('photoFile').click()">+</button>
+    <button class="small" onclick="toggleEmoji()">Emoji</button>
+    <button class="small" onclick="document.getElementById('photoFile').click()">Photo</button>
+    <button class="small" id="micBtn" onclick="toggleVoice()">Mic</button>
+    <button class="small" onclick="sendLocation()">Location</button>
+    <button class="small" onclick="document.getElementById('docFile').click()">File</button>
     <input id="photoFile" type="file" accept="image/*" style="display:none" onchange="sendPhoto()">
+    <input id="docFile" type="file" style="display:none" onchange="sendFile()">
     <input id="text" type="text" placeholder="Message"
       onkeydown="if(event.key==='Enter')sendMsg()" oninput="typing()">
     <button class="send" onclick="sendMsg()">Send</button>
   </div>
 </div>
-
 <script>
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
-let other = null, timer = null;
+let other = null, timer = null, replyTo = null;
 const fmt = t => t ? new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "";
 function ping(typingTo){
   fetch("/ping", { method:"POST", headers:{"Content-Type":"application/json"},
@@ -1143,7 +1313,25 @@ function ping(typingTo){
 }
 ping(); setInterval(() => ping(other), 8000);
 function typing(){ ping(other); }
-
+const emojiBox = document.getElementById("emojis");
+"😀 😂 😍 👍 🙏 ❤️ 🔥 🎉 😢 😮 👏 💯".split(" ").forEach(e => {
+  const s = document.createElement("span");
+  s.innerText = e;
+  s.onclick = () => document.getElementById("text").value += e;
+  emojiBox.appendChild(s);
+});
+function toggleEmoji(){
+  emojiBox.style.display = emojiBox.style.display === "block" ? "none" : "block";
+}
+function cancelReply(){
+  replyTo = null;
+  document.getElementById("replyBar").style.display = "none";
+}
+function videoCall(){
+  const room = "AIChat" + [me, other].sort().join("").replace(/[^a-z0-9]/gi, "").slice(0, 40);
+  const name = encodeURIComponent(localStorage.getItem("name") || "Guest");
+  window.open("https://meet.jit.si/" + room + "#userInfo.displayName=%22" + name + "%22", "_blank");
+}
 async function loadUsers(){
   const r = await fetch("/users?me=" + encodeURIComponent(me));
   const d = await r.json();
@@ -1179,6 +1367,7 @@ function openChat(u){
 function back(){
   clearInterval(timer);
   other = null;
+  cancelReply();
   document.getElementById("chat").style.display = "none";
   document.getElementById("home").style.display = "block";
   loadUsers();
@@ -1191,7 +1380,16 @@ async function loadStatus(){
   const isTyping = u.typing_to === me && (Date.now() - new Date(u.typing_at)) < 5000;
   const isOnline = u.last_seen && (Date.now() - new Date(u.last_seen)) < 20000;
   document.getElementById("chatStatus").innerText =
-    isTyping ? "typing..." : (isOnline ? "online" : "offline");
+    isTyping ? "typing..." :
+    isOnline ? "online" :
+    u.last_seen ? "last seen " + fmt(u.last_seen) : "offline";
+}
+function dayLabel(t){
+  const d = new Date(t), today = new Date();
+  const yest = new Date(); yest.setDate(today.getDate() - 1);
+  if(d.toDateString() === today.toDateString()) return "Today";
+  if(d.toDateString() === yest.toDateString()) return "Yesterday";
+  return d.toLocaleDateString();
 }
 async function loadMsgs(){
   loadStatus();
@@ -1199,49 +1397,130 @@ async function loadMsgs(){
   const d = await r.json();
   const box = document.getElementById("msgs");
   box.innerHTML = "";
+  let lastDay = "";
   d.messages.forEach(m => {
+    const day = dayLabel(m.created_at);
+    if(day !== lastDay){
+      lastDay = day;
+      const dd = document.createElement("div");
+      dd.className = "date";
+      dd.innerHTML = "<span>" + day + "</span>";
+      box.appendChild(dd);
+    }
     const div = document.createElement("div");
     div.className = "bubble " + (m.sender === me ? "me" : "other");
+    div.title = "Click to reply";
+    div.onclick = () => {
+      replyTo = m.text || "Photo / Voice / File";
+      document.getElementById("replyText").innerText = "Reply: " + replyTo;
+      document.getElementById("replyBar").style.display = "block";
+      document.getElementById("text").focus();
+    };
+    if(m.reply_to){
+      const rp = document.createElement("div");
+      rp.className = "replyIn";
+      rp.innerText = m.reply_to;
+      div.appendChild(rp);
+    }
     if(m.image){
       const img = document.createElement("img");
       img.src = m.image;
       div.appendChild(img);
     }
+    if(m.audio){
+      const a = document.createElement("audio");
+      a.controls = true; a.src = m.audio;
+      div.appendChild(a);
+    }
+    if(m.file_data){
+      const a = document.createElement("a");
+      a.href = m.file_data;
+      a.download = m.file_name || "file";
+      a.innerText = "Download: " + (m.file_name || "file");
+      div.appendChild(a);
+    }
     const span = document.createElement("span");
     span.innerText = m.text || "";
+    if(m.deleted) span.className = "deleted";
     const meta = document.createElement("span");
     meta.className = "meta";
     meta.innerHTML = fmt(m.created_at) +
       (m.sender === me ? (m.seen ? " <span class='tick'>✓✓</span>" : " ✓") : "");
     div.appendChild(span);
     div.appendChild(meta);
+    if(m.sender === me && !m.deleted){
+      const del = document.createElement("button");
+      del.className = "delBtn";
+      del.innerText = "Delete";
+      del.onclick = async e => {
+        e.stopPropagation();
+        await fetch("/delete-message", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ id:m.id, me })
+        });
+        loadMsgs();
+      };
+      div.appendChild(del);
+    }
     box.appendChild(div);
   });
   box.scrollTop = box.scrollHeight;
 }
-async function sendMsg(){
+async function post(data){
+  await fetch("/send-message", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ sender:me, receiver:other, replyTo, ...data })
+  });
+  cancelReply();
+  loadMsgs();
+}
+function sendMsg(){
   const input = document.getElementById("text");
   const text = input.value.trim();
   if(!text) return;
   input.value = "";
-  await fetch("/send-message", {
-    method:"POST", headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({ sender:me, receiver:other, text })
-  });
-  loadMsgs();
+  post({ text });
 }
 function sendPhoto(){
   const file = document.getElementById("photoFile").files[0];
   if(!file) return;
   const reader = new FileReader();
-  reader.onload = async () => {
-    await fetch("/send-message", {
-      method:"POST", headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({ sender:me, receiver:other, text:"", image:reader.result })
-    });
-    loadMsgs();
-  };
+  reader.onload = () => post({ text:"", image:reader.result });
   reader.readAsDataURL(file);
+}
+function sendFile(){
+  const file = document.getElementById("docFile").files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => post({ text:"", fileName:file.name, fileData:reader.result });
+  reader.readAsDataURL(file);
+}
+function sendLocation(){
+  if(!navigator.geolocation){ alert("Location is not supported"); return; }
+  navigator.geolocation.getCurrentPosition(pos => {
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    post({ text:"My location: https://www.google.com/maps?q=" + lat + "," + lon });
+  }, () => alert("Please allow location permission"));
+}
+let recorder = null, chunks = [];
+async function toggleVoice(){
+  const btn = document.getElementById("micBtn");
+  if(recorder && recorder.state === "recording"){ recorder.stop(); return; }
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({ audio:true });
+    recorder = new MediaRecorder(stream);
+    chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    recorder.onstop = () => {
+      btn.innerText = "Mic";
+      stream.getTracks().forEach(t => t.stop());
+      const reader = new FileReader();
+      reader.onload = () => post({ text:"", audio:reader.result });
+      reader.readAsDataURL(new Blob(chunks, { type:"audio/webm" }));
+    };
+    recorder.start();
+    btn.innerText = "Stop";
+  }catch(e){ alert("Please allow microphone permission"); }
 }
 loadUsers();
 setInterval(() => {
