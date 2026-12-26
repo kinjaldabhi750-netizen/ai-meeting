@@ -17,6 +17,14 @@ pool.query(`CREATE TABLE IF NOT EXISTS app_users (
 )`).then(() => console.log("Database ready"))
   .catch(e => console.log("Database error:", e.message));
 
+pool.query(`CREATE TABLE IF NOT EXISTS messages (
+  id SERIAL PRIMARY KEY,
+  sender TEXT,
+  receiver TEXT,
+  text TEXT,
+  created_at TIMESTAMP DEFAULT NOW()
+)`).catch(e => console.log("Messages table error:", e.message));
+
 const otps = {};
 const resets = {};
 const hash = p => crypto.createHash("sha256").update(p).digest("hex");
@@ -80,7 +88,7 @@ app.post("/login", async (req, res) => {
     const { email, password } = req.body;
     const u = await findUser(email);
     if (!u || u.password !== hash(password || "")) return res.json({ ok:false, msg:"Wrong email or password" });
-    res.json({ ok:true, msg:"Welcome " + u.name, name:u.name });
+    res.json({ ok:true, msg:"Welcome " + u.name, name:u.name, email:u.email });
   } catch (e) {
     res.json({ ok:false, msg:"Login failed. Please try again." });
   }
@@ -114,6 +122,46 @@ app.post("/reset-password", async (req, res) => {
     res.json({ ok:true, msg:"Password changed. Now please login." });
   } catch (e) {
     res.json({ ok:false, msg:"Password could not be changed." });
+  }
+});
+
+app.get("/users", async (req, res) => {
+  try {
+    const r = await pool.query(
+      "SELECT name, email FROM app_users WHERE email <> $1 ORDER BY name",
+      [req.query.me || ""]
+    );
+    res.json({ ok:true, users:r.rows });
+  } catch (e) {
+    res.json({ ok:false, users:[] });
+  }
+});
+
+app.get("/messages", async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT sender, receiver, text FROM messages
+       WHERE (sender=$1 AND receiver=$2) OR (sender=$2 AND receiver=$1)
+       ORDER BY id`,
+      [req.query.me, req.query.other]
+    );
+    res.json({ ok:true, messages:r.rows });
+  } catch (e) {
+    res.json({ ok:false, messages:[] });
+  }
+});
+
+app.post("/send-message", async (req, res) => {
+  try {
+    const { sender, receiver, text } = req.body;
+    if (!sender || !receiver || !text) return res.json({ ok:false });
+    await pool.query(
+      "INSERT INTO messages (sender, receiver, text) VALUES ($1,$2,$3)",
+      [sender, receiver, text]
+    );
+    res.json({ ok:true });
+  } catch (e) {
+    res.json({ ok:false });
   }
 });
 
@@ -156,7 +204,11 @@ async function mainAction(){
   if(mode==="login"){
     const d=await post("/login",{email:v("email"),password:v("password")});
     say(d.msg);
-    if(d.ok){ localStorage.setItem("name", d.name); location.href="/dashboard"; }
+    if(d.ok){
+      localStorage.setItem("name", d.name);
+      localStorage.setItem("email", d.email);
+      location.href="/dashboard";
+    }
     return;
   }
   if(mode==="forgot"){
@@ -211,18 +263,96 @@ app.get("/dashboard", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dashboard</title>
 <style>
-body{margin:0;font-family:Arial;background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#fff;display:flex;justify-content:center;align-items:center;min-height:100vh}
-.box{background:rgba(255,255,255,.08);padding:30px;border-radius:16px;width:90%;max-width:380px;text-align:center}
-button{width:100%;padding:12px;margin:8px 0;border:0;border-radius:8px;background:#00c853;color:#fff;font-size:16px;cursor:pointer}
+body{margin:0;font-family:Arial;background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#fff;display:flex;justify-content:center;min-height:100vh}
+.box{background:rgba(255,255,255,.08);padding:20px;border-radius:16px;width:94%;max-width:420px;margin:16px 0;text-align:center;height:fit-content}
+button{padding:12px;border:0;border-radius:8px;background:#00c853;color:#fff;font-size:15px;cursor:pointer}
+.user{width:100%;margin:6px 0;background:rgba(255,255,255,.15);text-align:left}
+#chat{display:none}
+#msgs{height:300px;overflow-y:auto;text-align:left;padding:10px;background:rgba(0,0,0,.2);border-radius:10px}
+.me{background:#00c853;padding:8px 12px;border-radius:12px;margin:6px 0 6px auto;width:fit-content;max-width:80%}
+.other{background:#fff;color:#000;padding:8px 12px;border-radius:12px;margin:6px auto 6px 0;width:fit-content;max-width:80%}
+.row{display:flex;gap:8px;margin-top:10px}
+.row input{flex:1;padding:12px;border:0;border-radius:8px}
 </style></head><body>
 <div class="box">
 <h1>AI Meeting Assistant</h1>
 <h3 id="welcome"></h3>
-<button onclick="alert('Meeting feature have banavsu')">Create Meeting</button>
-<button onclick="localStorage.clear();location.href='/'">Logout</button>
+<div id="list">
+<p>Chat karva user pasand karo:</p>
+<div id="users">Loading...</div>
+</div>
+<div id="chat">
+<button onclick="back()">← Back</button>
+<h3 id="chatName"></h3>
+<div id="msgs"></div>
+<div class="row">
+<input id="text" placeholder="Message lakho">
+<button onclick="sendMsg()">Send</button>
+</div>
+</div>
+<br>
+<button style="width:100%" onclick="localStorage.clear();location.href='/'">Logout</button>
 </div>
 <script>
+const me = localStorage.getItem("email");
+if(!me) location.href = "/";
 document.getElementById("welcome").innerText = "Welcome " + (localStorage.getItem("name") || "");
+let other = null, timer = null;
+
+async function loadUsers(){
+  const r = await fetch("/users?me=" + encodeURIComponent(me));
+  const d = await r.json();
+  const box = document.getElementById("users");
+  if(!d.users.length){ box.innerText = "Haji bijo koi user nathi. Bija ne account banavva kaho."; return; }
+  box.innerHTML = "";
+  d.users.forEach(u => {
+    const b = document.createElement("button");
+    b.className = "user";
+    b.innerText = "👤 " + u.name;
+    b.onclick = () => openChat(u);
+    box.appendChild(b);
+  });
+}
+function openChat(u){
+  other = u.email;
+  document.getElementById("list").style.display = "none";
+  document.getElementById("chat").style.display = "block";
+  document.getElementById("chatName").innerText = u.name;
+  loadMsgs();
+  timer = setInterval(loadMsgs, 3000);
+}
+function back(){
+  clearInterval(timer);
+  document.getElementById("chat").style.display = "none";
+  document.getElementById("list").style.display = "block";
+  loadUsers();
+}
+async function loadMsgs(){
+  const r = await fetch("/messages?me=" + encodeURIComponent(me) + "&other=" + encodeURIComponent(other));
+  const d = await r.json();
+  const box = document.getElementById("msgs");
+  box.innerHTML = "";
+  d.messages.forEach(m => {
+    const div = document.createElement("div");
+    div.className = m.sender === me ? "me" : "other";
+    div.innerText = m.text;
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+async function sendMsg(){
+  const input = document.getElementById("text");
+  const text = input.value.trim();
+  if(!text) return;
+  input.value = "";
+  await fetch("/send-message", {
+    method:"POST",
+    headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ sender:me, receiver:other, text })
+  });
+  loadMsgs();
+}
+loadUsers();
 </script></body></html>`));
 
 app.listen(process.env.PORT || 3000, () => console.log("Server is running"));
