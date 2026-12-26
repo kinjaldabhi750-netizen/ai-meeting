@@ -227,6 +227,16 @@ app.get("/users", async (req, res) => {
     const me = req.query.me || "";
     const r = await pool.query(
       `SELECT u.name, u.email, u.photo, u.last_seen, u.typing_to, u.typing_at,
+        EXTRACT(EPOCH FROM u.last_seen) * 1000 AS last_seen_ms,
+        EXTRACT(EPOCH FROM u.typing_at) * 1000 AS typing_ms,
+        (SELECT COUNT(*) FROM messages
+         WHERE sender=u.email AND receiver=$1 AND seen=FALSE) AS unread_count,
+        (SELECT sender FROM messages
+         WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
+         ORDER BY id DESC LIMIT 1) AS last_sender,
+        (SELECT seen FROM messages
+         WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
+         ORDER BY id DESC LIMIT 1) AS last_seen_flag,
         (SELECT text FROM messages
          WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
          ORDER BY id DESC LIMIT 1) AS last_text,
@@ -930,13 +940,13 @@ h2{color:#1e293b}
 <script>
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
-const online = u => u.last_seen && (Date.now() - new Date(u.last_seen)) < 20000;
+const online = u => u.last_seen_ms && (Date.now() - u.last_seen_ms) < 12000;
 fetch("/users?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
   const box = document.getElementById("list");
   box.innerHTML = "";
   const meCard = document.createElement("div");
   meCard.className = "card";
-  meCard.innerHTML = "<div class='avatar'>" + (localStorage.getItem("name") || "?").charAt(0).toUpperCase() + "</div><div><b></b><small>" + me + " (You)</small></div>";
+  meCard.innerHTML = "<div class='avatar'>" + (localStorage.getItem("name") || "?").charAt(0).toUpperCase() + "</div><div><b></b><small>" + me + " (You)</small><small><span class='dot on'></span> Online</small></div>";
   meCard.querySelector("b").innerText = localStorage.getItem("name") || "";
   box.appendChild(meCard);
   fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(x => {
@@ -1251,50 +1261,67 @@ setInterval(loadMsgs, 3000);
 
 app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Chats</title>
+<title>WhatsApp</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:'Segoe UI',Arial;background:#ece5dd}
-#home,#chat{width:100%;max-width:none;background:#ece5dd}
-#home{min-height:100vh}
-.header{background:#075e54;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
-.header h2{margin:0;font-size:20px}
-.header button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer}
-.searchBar{background:#075e54;padding:0 16px 12px}
-.searchBar input{width:100%;padding:11px 16px;border:0;border-radius:24px;outline:none;font-size:15px}
-#list{background:#fff;min-height:100vh}
-.user{display:flex;align-items:center;gap:12px;padding:12px 40px;border-bottom:1px solid #f0f0f0;cursor:pointer}
-.user:hover{background:#f5f5f5}
-.avatar{width:50px;height:50px;border-radius:50%;background:#128c7e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:bold;flex-shrink:0;overflow:hidden}
+body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;height:100vh;overflow:hidden}
+.rail{width:64px;background:#f0f2f5;border-right:1px solid #e9edef;display:flex;flex-direction:column;align-items:center;padding:10px 0;gap:6px;flex-shrink:0}
+.rail div{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:21px;cursor:pointer;color:#54656f}
+.rail div:hover{background:#e9edef}
+.rail div.active{background:#d9fdd3}
+.rail .spacer{flex:1}
+.rail .myPhoto{overflow:hidden;background:#128c7e;color:#fff;font-weight:bold}
+.rail .myPhoto img{width:100%;height:100%;object-fit:cover}
+#home{width:380px;flex-shrink:0;background:#fff;border-right:1px solid #e9edef;display:flex;flex-direction:column}
+.head{padding:14px 16px 8px;display:flex;align-items:center}
+.head h2{margin:0;font-size:24px;color:#111b21;flex:1}
+.head .dots{background:none;border:0;font-size:22px;cursor:pointer;color:#54656f;padding:6px}
+.newChat{width:42px;height:42px;border-radius:50%;background:#00a884;color:#fff;border:0;font-size:22px;cursor:pointer;margin-left:6px}
+.searchBar{padding:6px 14px}
+.searchBar input{width:100%;padding:11px 16px;border:0;border-radius:24px;outline:none;font-size:15px;background:#f0f2f5}
+.chips{display:flex;gap:8px;padding:8px 14px}
+.chip{border:1px solid #e9edef;background:#fff;border-radius:18px;padding:6px 14px;font-size:14px;cursor:pointer;color:#54656f}
+.chip.active{background:#d9fdd3;color:#008069;border-color:#d9fdd3;font-weight:600}
+#list{flex:1;overflow-y:auto;background:#fff}
+.user{display:flex;align-items:center;gap:12px;padding:10px 14px;cursor:pointer}
+.user:hover{background:#f5f6f6}
+.user.selected{background:#f0f2f5}
+.avatar{width:49px;height:49px;border-radius:50%;background:#128c7e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:bold;flex-shrink:0;overflow:hidden}
 .avatar img{width:100%;height:100%;object-fit:cover}
-.info{flex:1;min-width:0}
-.name{font-size:17px;color:#111}
-.last{font-size:14px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.time{font-size:12px;color:#667781;text-align:right}
+.info{flex:1;min-width:0;border-bottom:1px solid #f0f2f5;padding-bottom:10px}
+.name{font-size:17px;color:#111b21}
+.last{font-size:14px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}
+.tick{color:#53bdeb}
+.timeCol{text-align:right;font-size:12px;color:#667781}
+.timeCol.green{color:#00a884;font-weight:600}
+.unread{background:#25d366;color:#fff;border-radius:50%;min-width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;margin-top:4px;padding:0 5px}
+#right{flex:1;display:flex;flex-direction:column;min-width:0;background:#efeae2}
+#placeholder{flex:1;display:flex;align-items:center;justify-content:center;gap:34px;background:#f8f9fa}
+#placeholder .item{text-align:center;color:#3b4a54;font-size:14px;cursor:pointer}
+#placeholder .circle{width:72px;height:72px;border-radius:50%;background:#f0f2f5;display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 10px}
 #chat{display:none;flex-direction:column;height:100vh}
-.chat-head{background:#075e54;color:#fff;padding:8px 12px;display:flex;align-items:center;gap:10px;position:relative}
-.chat-head .avatar{width:40px;height:40px;font-size:18px;background:#25d366}
-.back{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
-.headBtn{margin-left:auto;background:none;border:0;color:#fff;font-size:15px;cursor:pointer;padding:8px}
+.chat-head{background:#f0f2f5;color:#111b21;padding:8px 16px;display:flex;align-items:center;gap:12px;position:relative}
+.chat-head .avatar{width:40px;height:40px;font-size:17px}
+.back{display:none;background:none;border:0;font-size:22px;cursor:pointer;color:#54656f}
+.headBtn{margin-left:auto;background:none;border:0;color:#54656f;font-size:15px;cursor:pointer;padding:8px}
 .dots{font-size:22px;margin-left:0}
-#menu{display:none;position:absolute;right:10px;top:56px;background:#fff;color:#111;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.25);min-width:180px;z-index:5;overflow:hidden}
+#menu{display:none;position:absolute;right:10px;top:56px;background:#fff;color:#111;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.25);min-width:200px;z-index:5;overflow:hidden}
 #menu div{padding:13px 16px;cursor:pointer;font-size:15px}
 #menu div:hover{background:#f5f5f5}
-#msgs{flex:1;overflow-y:auto;padding:14px 40px;background:#ece5dd}
+#msgs{flex:1;overflow-y:auto;padding:16px 60px}
 .date{text-align:center;margin:12px 0}
-.date span{background:#fff;color:#667781;font-size:12px;padding:5px 12px;border-radius:8px;box-shadow:0 1px 1px rgba(0,0,0,.1)}
+.date span{background:#fff;color:#54656f;font-size:12px;padding:6px 12px;border-radius:8px;box-shadow:0 1px 1px rgba(0,0,0,.1)}
 .bubble{max-width:60%;padding:7px 9px 5px;border-radius:8px;margin:3px 0;width:fit-content;font-size:15px;cursor:pointer;box-shadow:0 1px 1px rgba(0,0,0,.13)}
-.bubble img{max-width:260px;border-radius:8px;display:block}
-.me{background:#dcf8c6;margin-left:auto}
+.bubble img{max-width:280px;border-radius:8px;display:block}
+.me{background:#d9fdd3;margin-left:auto}
 .other{background:#fff}
 .replyIn{background:rgba(0,0,0,.06);border-left:3px solid #25d366;padding:6px 8px;border-radius:6px;font-size:13px;color:#555;margin-bottom:5px}
 .deleted{color:#888;font-style:italic}
 .meta{font-size:11px;color:#667781;float:right;margin:8px 0 0 14px}
-.tick{color:#34b7f1}
-#msgMenu{display:none;position:fixed;background:#fff;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.3);min-width:190px;z-index:9;overflow:hidden}
+#msgMenu{display:none;position:fixed;background:#fff;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.3);min-width:200px;z-index:9;overflow:hidden}
 #msgMenu div{padding:12px 16px;cursor:pointer;font-size:15px}
 #msgMenu div:hover{background:#f5f5f5}
-#replyBar{display:none;background:#f0f0f0;padding:6px 14px}
+#replyBar{display:none;background:#f0f2f5;padding:6px 14px}
 #replyBar .inner{background:#fff;border-left:4px solid #25d366;border-radius:8px;padding:8px 12px;font-size:13px;color:#555}
 #replyBar button{float:right;border:0;background:none;cursor:pointer;font-size:15px}
 #emojis{display:none;background:#fff;padding:10px;font-size:26px}
@@ -1302,73 +1329,116 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#ece5dd}
 #attach{display:none;background:#fff;padding:14px;gap:22px}
 #attach div{text-align:center;cursor:pointer;font-size:13px;color:#555}
 #attach .circle{width:54px;height:54px;border-radius:50%;color:#fff;display:flex;align-items:center;justify-content:center;font-size:13px;margin:0 auto 5px}
-.row{display:flex;gap:8px;padding:8px;background:#ece5dd;align-items:center}
+.row{display:flex;gap:8px;padding:8px 14px;background:#f0f2f5;align-items:center}
 .inputBox{flex:1;display:flex;align-items:center;background:#fff;border-radius:26px;padding:0 6px}
 .inputBox input{flex:1;padding:14px 8px;border:0;font-size:16px;outline:none;min-width:0}
-.iconBtn{background:none;border:0;font-size:22px;cursor:pointer;padding:6px;color:#667781}
-.round{width:50px;height:50px;border-radius:50%;background:#128c7e;color:#fff;border:0;font-size:20px;cursor:pointer;flex-shrink:0}
-@media(max-width:800px){#msgs{padding:14px}.user{padding:12px 16px}.bubble{max-width:82%}}
+.iconBtn{background:none;border:0;font-size:22px;cursor:pointer;padding:6px;color:#54656f}
+.round{width:50px;height:50px;border-radius:50%;background:#00a884;color:#fff;border:0;font-size:20px;cursor:pointer;flex-shrink:0}
+@media(max-width:800px){
+  .rail{display:none}
+  #home{width:100%}
+  #right{display:none}
+  body.chatOpen #home{display:none}
+  body.chatOpen #right{display:flex}
+  .back{display:block}
+  #msgs{padding:14px}
+  .bubble{max-width:82%}
+}
 </style></head><body>
 
+<div class="rail">
+  <div class="active" title="Chats">💬</div>
+  <div title="Calls" onclick="alert('Calls: open a chat and tap Video Call')">📞</div>
+  <div title="Status" onclick="location.href='/participants'">⭕</div>
+  <div title="Group Chat" onclick="location.href='/group-chat'">👥</div>
+  <div class="spacer"></div>
+  <div title="Settings" onclick="location.href='/settings'">⚙️</div>
+  <div class="myPhoto" id="myPhoto" title="Profile" onclick="location.href='/settings'">?</div>
+</div>
+
 <div id="home">
-  <div class="header">
-    <h2><span style="cursor:pointer" onclick="location.href='/dashboard'">←</span> WhatsApp</h2>
-    <button onclick="localStorage.clear();location.href='/'">Logout</button>
+  <div class="head">
+    <h2>Chats</h2>
+    <button class="dots" onclick="location.href='/dashboard'">⋮</button>
+    <button class="newChat" onclick="document.getElementById('searchUser').focus()">+</button>
   </div>
   <div class="searchBar">
-    <input id="searchUser" placeholder="Search or start new chat" oninput="loadUsers()">
+    <input id="searchUser" placeholder="Search or start a new chat" oninput="loadUsers()">
+  </div>
+  <div class="chips">
+    <button class="chip active" id="chipAll" onclick="setFilter('all')">All</button>
+    <button class="chip" id="chipUnread" onclick="setFilter('unread')">Unread</button>
+    <button class="chip" id="chipFav" onclick="setFilter('fav')">Favourites</button>
   </div>
   <div id="list"><p style="padding:16px">Loading...</p></div>
 </div>
 
-<div id="chat">
-  <div class="chat-head">
-    <button class="back" onclick="back()">←</button>
-    <div class="avatar" id="chatAvatar">?</div>
-    <div>
-      <div id="chatName" style="font-size:17px"></div>
-      <div id="chatStatus" style="font-size:12px;opacity:.9"></div>
+<div id="right">
+  <div id="placeholder">
+    <div class="item" onclick="document.getElementById('searchUser').focus()">
+      <div class="circle">📄</div>Send document
     </div>
-    <button class="headBtn" onclick="videoCall()">Video Call</button>
-    <button class="headBtn dots" onclick="toggleMenu(event)">⋮</button>
-    <div id="menu">
-      <div onclick="clearChat()">Clear chat</div>
-      <div onclick="videoCall()">Video call</div>
-      <div onclick="back()">Close chat</div>
+    <div class="item" onclick="location.href='/participants'">
+      <div class="circle">👤</div>Add contact
     </div>
-  </div>
-  <div id="msgs"></div>
-  <div id="msgMenu"></div>
-  <div id="replyBar"><div class="inner"><span id="replyText"></span><button onclick="cancelReply()">X</button></div></div>
-  <div id="emojis"></div>
-  <div id="attach">
-    <div onclick="document.getElementById('photoFile').click()">
-      <div class="circle" style="background:#e91e63">Photo</div>Gallery
+    <div class="item" onclick="location.href='/group-chat'">
+      <div class="circle">✉️</div>Group chat
     </div>
-    <div onclick="document.getElementById('docFile').click()">
-      <div class="circle" style="background:#7c4dff">File</div>Document
-    </div>
-    <div onclick="sendLocation()">
-      <div class="circle" style="background:#00a884">Loc</div>Location
+    <div class="item" onclick="location.href='/ai-summary'">
+      <div class="circle">✨</div>AI Summary
     </div>
   </div>
-  <div class="row">
-    <div class="inputBox">
-      <button class="iconBtn" onclick="toggleEmoji()">😊</button>
-      <input id="text" type="text" placeholder="Message"
-        onkeydown="if(event.key==='Enter')sendMsg()" oninput="typing();toggleSend()">
-      <button class="iconBtn" onclick="toggleAttach()">📎</button>
+
+  <div id="chat">
+    <div class="chat-head">
+      <button class="back" onclick="back()">←</button>
+      <div class="avatar" id="chatAvatar">?</div>
+      <div>
+        <div id="chatName" style="font-size:17px"></div>
+        <div id="chatStatus" style="font-size:13px;color:#667781"></div>
+      </div>
+      <button class="headBtn" onclick="videoCall()">Video Call</button>
+      <button class="headBtn dots" onclick="toggleMenu(event)">⋮</button>
+      <div id="menu">
+        <div onclick="toggleFav()">Add / remove favourite</div>
+        <div onclick="clearChat()">Clear chat</div>
+        <div onclick="videoCall()">Video call</div>
+        <div onclick="back()">Close chat</div>
+      </div>
     </div>
-    <input id="photoFile" type="file" accept="image/*" style="display:none" onchange="sendPhoto()">
-    <input id="docFile" type="file" style="display:none" onchange="sendFile()">
-    <button class="round" id="micBtn" onclick="micOrSend()">🎤</button>
+    <div id="msgs"></div>
+    <div id="msgMenu"></div>
+    <div id="replyBar"><div class="inner"><span id="replyText"></span><button onclick="cancelReply()">X</button></div></div>
+    <div id="emojis"></div>
+    <div id="attach">
+      <div onclick="document.getElementById('photoFile').click()">
+        <div class="circle" style="background:#e91e63">Photo</div>Gallery
+      </div>
+      <div onclick="document.getElementById('docFile').click()">
+        <div class="circle" style="background:#7c4dff">File</div>Document
+      </div>
+      <div onclick="sendLocation()">
+        <div class="circle" style="background:#00a884">Loc</div>Location
+      </div>
+    </div>
+    <div class="row">
+      <div class="inputBox">
+        <button class="iconBtn" onclick="toggleEmoji()">😊</button>
+        <input id="text" type="text" placeholder="Type a message"
+          onkeydown="if(event.key==='Enter')sendMsg()" oninput="typing();toggleSend()">
+        <button class="iconBtn" onclick="toggleAttach()">📎</button>
+      </div>
+      <input id="photoFile" type="file" accept="image/*" style="display:none" onchange="sendPhoto()">
+      <input id="docFile" type="file" style="display:none" onchange="sendFile()">
+      <button class="round" id="micBtn" onclick="micOrSend()">🎤</button>
+    </div>
   </div>
 </div>
 
 <script>
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
-let other = null, timer = null, replyTo = null;
+let other = null, timer = null, replyTo = null, filter = "all";
 const fmt = t => t ? new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "";
 function ping(typingTo){
   fetch("/ping", { method:"POST", headers:{"Content-Type":"application/json"},
@@ -1376,6 +1446,25 @@ function ping(typingTo){
 }
 ping(); setInterval(() => ping(other), 5000);
 function typing(){ ping(other); }
+fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
+  const box = document.getElementById("myPhoto");
+  box.innerHTML = d.photo ? "<img src='" + d.photo + "'>" :
+    (localStorage.getItem("name") || "?").charAt(0).toUpperCase();
+});
+function setFilter(f){
+  filter = f;
+  document.getElementById("chipAll").classList.toggle("active", f === "all");
+  document.getElementById("chipUnread").classList.toggle("active", f === "unread");
+  document.getElementById("chipFav").classList.toggle("active", f === "fav");
+  loadUsers();
+}
+function favs(){ return JSON.parse(localStorage.getItem("favs") || "[]"); }
+function toggleFav(){
+  let list = favs();
+  list = list.includes(other) ? list.filter(x => x !== other) : [...list, other];
+  localStorage.setItem("favs", JSON.stringify(list));
+  loadUsers();
+}
 
 const emojiBox = document.getElementById("emojis");
 "😀 😂 😍 👍 🙏 ❤️ 🔥 🎉 😢 😮 👏 💯 😊 🤣 😘 😎 🤔 😴".split(" ").forEach(e => {
@@ -1430,61 +1519,71 @@ async function loadUsers(){
   const d = await r.json();
   const q = document.getElementById("searchUser").value.toLowerCase();
   const box = document.getElementById("list");
-  const users = d.users.filter(u => u.name.toLowerCase().includes(q));
+  let users = d.users.filter(u => u.name.toLowerCase().includes(q));
+  if(filter === "unread") users = users.filter(u => Number(u.unread_count) > 0);
+  if(filter === "fav") users = users.filter(u => favs().includes(u.email));
   if(!users.length){
-    box.innerHTML = "<p style='padding:16px'>No chats found.</p>";
+    box.innerHTML = "<p style='padding:16px;color:#667781'>No chats found.</p>";
     return;
   }
   box.innerHTML = "";
   users.forEach(u => {
+    const unread = Number(u.unread_count) || 0;
     const div = document.createElement("div");
-    div.className = "user";
+    div.className = "user" + (u.email === other ? " selected" : "");
+    const tick = u.last_sender === me
+      ? (u.last_seen_flag ? "<span class='tick'>✓✓</span> " : "✓✓ ") : "";
     div.innerHTML =
       "<div class='avatar'>" + (u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase()) + "</div>" +
-      "<div class='info'><div class='name'></div><div class='last'></div></div>" +
-      "<div class='time'>" + fmt(u.last_time) + "</div>";
+      "<div class='info'><div class='name'></div><div class='last'>" + tick + "<span class='lastText'></span></div></div>" +
+      "<div class='timeCol" + (unread ? " green" : "") + "'>" + fmt(u.last_time) +
+      (unread ? "<br><span class='unread'>" + unread + "</span>" : "") + "</div>";
     div.querySelector(".name").innerText = u.name;
-    div.querySelector(".last").innerText = u.last_text || "Tap to chat";
+    div.querySelector(".lastText").innerText = u.last_text || "Tap to chat";
     div.onclick = () => openChat(u);
     box.appendChild(div);
   });
 }
 function openChat(u){
   other = u.email;
-  document.getElementById("home").style.display = "none";
+  document.body.classList.add("chatOpen");
+  document.getElementById("placeholder").style.display = "none";
   document.getElementById("chat").style.display = "flex";
   document.getElementById("chatName").innerText = u.name;
   document.getElementById("chatAvatar").innerHTML =
     u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase();
   loadMsgs();
+  loadUsers();
+  clearInterval(timer);
   timer = setInterval(loadMsgs, 3000);
 }
 function back(){
   clearInterval(timer);
   other = null;
   cancelReply();
+  document.body.classList.remove("chatOpen");
   document.getElementById("chat").style.display = "none";
-  document.getElementById("home").style.display = "block";
+  document.getElementById("placeholder").style.display = "flex";
   loadUsers();
 }
 function lastSeenText(t){
-  const d = new Date(t), today = new Date();
+  const d = new Date(Number(t)), today = new Date();
   const yest = new Date(); yest.setDate(today.getDate() - 1);
-  if(d.toDateString() === today.toDateString()) return "last seen today at " + fmt(t);
-  if(d.toDateString() === yest.toDateString()) return "last seen yesterday at " + fmt(t);
-  return "last seen " + d.toLocaleDateString() + " at " + fmt(t);
+  if(d.toDateString() === today.toDateString()) return "last seen today at " + fmt(Number(t));
+  if(d.toDateString() === yest.toDateString()) return "last seen yesterday at " + fmt(Number(t));
+  return "last seen " + d.toLocaleDateString() + " at " + fmt(Number(t));
 }
 async function loadStatus(){
   const r = await fetch("/users?me=" + encodeURIComponent(me));
   const d = await r.json();
   const u = d.users.find(x => x.email === other);
   if(!u) return;
-  const isTyping = u.typing_to === me && (Date.now() - new Date(u.typing_at)) < 5000;
-  const isOnline = u.last_seen && (Date.now() - new Date(u.last_seen)) < 15000;
+  const isTyping = u.typing_to === me && u.typing_ms && (Date.now() - u.typing_ms) < 5000;
+  const isOnline = u.last_seen_ms && (Date.now() - u.last_seen_ms) < 12000;
   document.getElementById("chatStatus").innerText =
     isTyping ? "typing..." :
     isOnline ? "online" :
-    u.last_seen ? lastSeenText(u.last_seen) : "";
+    u.last_seen_ms ? lastSeenText(u.last_seen_ms) : "";
 }
 function dayLabel(t){
   const d = new Date(t), today = new Date();
@@ -1519,7 +1618,7 @@ function showMsgMenu(e, m){
     menu.appendChild(del);
   }
   menu.style.display = "block";
-  menu.style.left = Math.min(e.clientX, innerWidth - 210) + "px";
+  menu.style.left = Math.min(e.clientX, innerWidth - 220) + "px";
   menu.style.top = Math.min(e.clientY, innerHeight - 130) + "px";
 }
 async function loadMsgs(){
@@ -1590,6 +1689,7 @@ async function post(data){
   });
   cancelReply();
   loadMsgs();
+  loadUsers();
 }
 function sendMsg(){
   const input = document.getElementById("text");
@@ -1644,9 +1744,7 @@ async function toggleVoice(){
   }catch(e){ alert("Please allow microphone permission"); }
 }
 loadUsers();
-setInterval(() => {
-  if(document.getElementById("home").style.display !== "none") loadUsers();
-}, 5000);
+setInterval(loadUsers, 5000);
 </script></body></html>`));
 
 app.listen(process.env.PORT || 3000, () => console.log("Server is running"));
