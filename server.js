@@ -14,6 +14,9 @@ async function initDB() {
     id SERIAL PRIMARY KEY, name TEXT, email TEXT UNIQUE, password TEXT
   )`);
   await pool.query(`ALTER TABLE app_users
+    ADD COLUMN IF NOT EXISTS name TEXT,
+    ADD COLUMN IF NOT EXISTS email TEXT,
+    ADD COLUMN IF NOT EXISTS password TEXT,
     ADD COLUMN IF NOT EXISTS photo TEXT,
     ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP,
     ADD COLUMN IF NOT EXISTS typing_to TEXT,
@@ -24,6 +27,10 @@ async function initDB() {
     created_at TIMESTAMP DEFAULT NOW()
   )`);
   await pool.query(`ALTER TABLE messages
+    ADD COLUMN IF NOT EXISTS sender TEXT,
+    ADD COLUMN IF NOT EXISTS receiver TEXT,
+    ADD COLUMN IF NOT EXISTS text TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW(),
     ADD COLUMN IF NOT EXISTS seen BOOLEAN DEFAULT FALSE,
     ADD COLUMN IF NOT EXISTS image TEXT,
     ADD COLUMN IF NOT EXISTS audio TEXT,
@@ -36,6 +43,13 @@ async function initDB() {
     text TEXT, image TEXT, audio TEXT,
     created_at TIMESTAMP DEFAULT NOW()
   )`);
+  await pool.query(`ALTER TABLE group_messages
+    ADD COLUMN IF NOT EXISTS sender TEXT,
+    ADD COLUMN IF NOT EXISTS sender_name TEXT,
+    ADD COLUMN IF NOT EXISTS text TEXT,
+    ADD COLUMN IF NOT EXISTS image TEXT,
+    ADD COLUMN IF NOT EXISTS audio TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()`);
   await pool.query(`CREATE TABLE IF NOT EXISTS chat_clears (
     email TEXT, other TEXT, up_to_id INT DEFAULT 0,
     PRIMARY KEY (email, other)
@@ -65,6 +79,11 @@ async function initDB() {
     created_at TIMESTAMP DEFAULT NOW()
   )`);
   await pool.query(`ALTER TABLE meetings
+    ADD COLUMN IF NOT EXISTS title TEXT,
+    ADD COLUMN IF NOT EXISTS date TEXT,
+    ADD COLUMN IF NOT EXISTS time TEXT,
+    ADD COLUMN IF NOT EXISTS host TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW(),
     ADD COLUMN IF NOT EXISTS full_name TEXT,
     ADD COLUMN IF NOT EXISTS gender TEXT,
     ADD COLUMN IF NOT EXISTS username TEXT,
@@ -76,6 +95,12 @@ async function initDB() {
     id SERIAL PRIMARY KEY, email TEXT, title TEXT, notes TEXT, summary TEXT,
     created_at TIMESTAMP DEFAULT NOW()
   )`);
+  await pool.query(`ALTER TABLE summaries
+    ADD COLUMN IF NOT EXISTS email TEXT,
+    ADD COLUMN IF NOT EXISTS title TEXT,
+    ADD COLUMN IF NOT EXISTS notes TEXT,
+    ADD COLUMN IF NOT EXISTS summary TEXT,
+    ADD COLUMN IF NOT EXISTS created_at TIMESTAMP DEFAULT NOW()`);
   console.log("Database ready");
 }
 
@@ -1042,7 +1067,7 @@ fetch("/meetings").then(r => r.json()).then(d => {
       (has ? "<small>" + has.length + " meeting</small>" : "") + "</div>";
   }
   const prefix = y + "-" + String(mo + 1).padStart(2, "0");
-  const list = d.meetings.filter(m => m.date.startsWith(prefix));
+  const list = d.meetings.filter(m => m.date && m.date.startsWith(prefix));
   const box = document.getElementById("list");
   if(!list.length){ box.innerHTML = "<p>No meetings this month.</p>"; return; }
   box.innerHTML = "";
