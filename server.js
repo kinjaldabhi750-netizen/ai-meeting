@@ -2,7 +2,7 @@ const express = require("express");
 const crypto = require("crypto");
 const { Pool } = require("pg");
 const app = express();
-app.use(express.json());
+app.use(express.json({ limit: "10mb" }));
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -10,31 +10,29 @@ const pool = new Pool({
 });
 
 pool.query(`CREATE TABLE IF NOT EXISTS app_users (
-  id SERIAL PRIMARY KEY,
-  name TEXT,
-  email TEXT UNIQUE,
-  password TEXT
+  id SERIAL PRIMARY KEY, name TEXT, email TEXT UNIQUE, password TEXT
 )`).then(() => console.log("Database ready"))
   .catch(e => console.log("Database error:", e.message));
 
+pool.query(`ALTER TABLE app_users
+  ADD COLUMN IF NOT EXISTS photo TEXT,
+  ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP,
+  ADD COLUMN IF NOT EXISTS typing_to TEXT,
+  ADD COLUMN IF NOT EXISTS typing_at TIMESTAMP`
+).catch(e => console.log("Users columns error:", e.message));
+
 pool.query(`CREATE TABLE IF NOT EXISTS messages (
-  id SERIAL PRIMARY KEY,
-  sender TEXT,
-  receiver TEXT,
-  text TEXT,
+  id SERIAL PRIMARY KEY, sender TEXT, receiver TEXT, text TEXT,
   created_at TIMESTAMP DEFAULT NOW()
 )`).catch(e => console.log("Messages table error:", e.message));
 
 pool.query(`ALTER TABLE messages
-  ADD COLUMN IF NOT EXISTS seen BOOLEAN DEFAULT FALSE`
-).catch(e => console.log("Messages seen error:", e.message));
+  ADD COLUMN IF NOT EXISTS seen BOOLEAN DEFAULT FALSE,
+  ADD COLUMN IF NOT EXISTS image TEXT`
+).catch(e => console.log("Messages columns error:", e.message));
 
 pool.query(`CREATE TABLE IF NOT EXISTS meetings (
-  id SERIAL PRIMARY KEY,
-  title TEXT,
-  date TEXT,
-  time TEXT,
-  host TEXT,
+  id SERIAL PRIMARY KEY, title TEXT, date TEXT, time TEXT, host TEXT,
   created_at TIMESTAMP DEFAULT NOW()
 )`).catch(e => console.log("Meetings table error:", e.message));
 
@@ -44,15 +42,12 @@ pool.query(`ALTER TABLE meetings
   ADD COLUMN IF NOT EXISTS username TEXT,
   ADD COLUMN IF NOT EXISTS meeting_password TEXT,
   ADD COLUMN IF NOT EXISTS department TEXT,
-  ADD COLUMN IF NOT EXISTS location TEXT`
+  ADD COLUMN IF NOT EXISTS location TEXT,
+  ADD COLUMN IF NOT EXISTS reminded BOOLEAN DEFAULT FALSE`
 ).catch(e => console.log("Meetings columns error:", e.message));
 
 pool.query(`CREATE TABLE IF NOT EXISTS summaries (
-  id SERIAL PRIMARY KEY,
-  email TEXT,
-  title TEXT,
-  notes TEXT,
-  summary TEXT,
+  id SERIAL PRIMARY KEY, email TEXT, title TEXT, notes TEXT, summary TEXT,
   created_at TIMESTAMP DEFAULT NOW()
 )`).catch(e => console.log("Summaries table error:", e.message));
 
@@ -65,22 +60,36 @@ const findUser = async email => {
   return r.rows[0];
 };
 
-async function sendOTP(email, otp) {
+async function sendMail(email, subject, html) {
   const res = await fetch("https://api.brevo.com/v3/smtp/email", {
     method: "POST",
-    headers: {
-      "api-key": process.env.BREVO_API_KEY,
-      "Content-Type": "application/json"
-    },
+    headers: { "api-key": process.env.BREVO_API_KEY, "Content-Type": "application/json" },
     body: JSON.stringify({
       sender: { email: process.env.EMAIL_USER, name: "AI Meeting" },
-      to: [{ email }],
-      subject: "Your OTP Code",
-      htmlContent: `<h2>Your OTP is: ${otp}</h2><p>This OTP is valid for 5 minutes.</p>`
+      to: [{ email }], subject, htmlContent: html
     })
   });
   if (!res.ok) throw new Error(await res.text());
 }
+const sendOTP = (email, otp) =>
+  sendMail(email, "Your OTP Code", `<h2>Your OTP is: ${otp}</h2><p>This OTP is valid for 5 minutes.</p>`);
+
+setInterval(async () => {
+  try {
+    const r = await pool.query(
+      "SELECT * FROM meetings WHERE reminded=FALSE AND host IS NOT NULL"
+    );
+    for (const m of r.rows) {
+      const when = Date.parse(m.date + "T" + m.time + ":00+05:30");
+      const diff = when - Date.now();
+      if (diff > 0 && diff <= 60 * 60 * 1000) {
+        await sendMail(m.host, "Meeting Reminder: " + m.title,
+          `<h2>${m.title}</h2><p>Your meeting is on ${m.date} at ${m.time}.</p>`);
+        await pool.query("UPDATE meetings SET reminded=TRUE WHERE id=$1", [m.id]);
+      }
+    }
+  } catch (e) { console.log("Reminder error:", e.message); }
+}, 60000);
 
 app.post("/send-otp", async (req, res) => {
   try {
@@ -109,7 +118,6 @@ app.post("/verify-otp", async (req, res) => {
     delete otps[email];
     res.json({ ok:true, msg:"Account created. Now please login." });
   } catch (e) {
-    console.log("Save error:", e.message);
     res.json({ ok:false, msg:"Account could not be saved. Please try again." });
   }
 });
@@ -120,9 +128,7 @@ app.post("/login", async (req, res) => {
     const u = await findUser(email);
     if (!u || u.password !== hash(password || "")) return res.json({ ok:false, msg:"Wrong email or password" });
     res.json({ ok:true, msg:"Welcome " + u.name, name:u.name, email:u.email });
-  } catch (e) {
-    res.json({ ok:false, msg:"Login failed. Please try again." });
-  }
+  } catch (e) { res.json({ ok:false, msg:"Login failed. Please try again." }); }
 });
 
 app.post("/forgot-otp", async (req, res) => {
@@ -134,10 +140,7 @@ app.post("/forgot-otp", async (req, res) => {
     resets[email] = { otp, time: Date.now() };
     await sendOTP(email, otp);
     res.json({ ok:true, msg:"OTP sent. Please check your email." });
-  } catch (e) {
-    console.log("OTP error:", e.message);
-    res.json({ ok:false, msg:"OTP could not be sent. Please try again." });
-  }
+  } catch (e) { res.json({ ok:false, msg:"OTP could not be sent. Please try again." }); }
 });
 
 app.post("/reset-password", async (req, res) => {
@@ -151,9 +154,7 @@ app.post("/reset-password", async (req, res) => {
     await pool.query("UPDATE app_users SET password=$1 WHERE email=$2", [hash(password), email]);
     delete resets[email];
     res.json({ ok:true, msg:"Password changed. Now please login." });
-  } catch (e) {
-    res.json({ ok:false, msg:"Password could not be changed." });
-  }
+  } catch (e) { res.json({ ok:false, msg:"Password could not be changed." }); }
 });
 
 app.post("/update-name", async (req, res) => {
@@ -162,9 +163,7 @@ app.post("/update-name", async (req, res) => {
     if (!name) return res.json({ ok:false, msg:"Please enter your name" });
     await pool.query("UPDATE app_users SET name=$1 WHERE email=$2", [name, email]);
     res.json({ ok:true, msg:"Name updated", name });
-  } catch (e) {
-    res.json({ ok:false, msg:"Name could not be updated" });
-  }
+  } catch (e) { res.json({ ok:false, msg:"Name could not be updated" }); }
 });
 
 app.post("/change-password", async (req, res) => {
@@ -176,31 +175,63 @@ app.post("/change-password", async (req, res) => {
     if (!newPassword) return res.json({ ok:false, msg:"Please enter a new password" });
     await pool.query("UPDATE app_users SET password=$1 WHERE email=$2", [hash(newPassword), email]);
     res.json({ ok:true, msg:"Password changed" });
-  } catch (e) {
-    res.json({ ok:false, msg:"Password could not be changed" });
-  }
+  } catch (e) { res.json({ ok:false, msg:"Password could not be changed" }); }
+});
+
+app.post("/upload-photo", async (req, res) => {
+  try {
+    const { email, photo } = req.body;
+    if (!photo) return res.json({ ok:false, msg:"Please select a photo" });
+    await pool.query("UPDATE app_users SET photo=$1 WHERE email=$2", [photo, email]);
+    res.json({ ok:true, msg:"Photo updated" });
+  } catch (e) { res.json({ ok:false, msg:"Photo could not be saved" }); }
+});
+
+app.get("/me", async (req, res) => {
+  try {
+    const u = await findUser(req.query.me);
+    res.json({ ok:true, name:u ? u.name : "", photo:u ? u.photo : null });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.post("/ping", async (req, res) => {
+  try {
+    const { email, typingTo } = req.body;
+    await pool.query(
+      "UPDATE app_users SET last_seen=NOW(), typing_to=$1, typing_at=NOW() WHERE email=$2",
+      [typingTo || null, email]
+    );
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.get("/unread", async (req, res) => {
+  try {
+    const r = await pool.query(
+      "SELECT COUNT(*) AS c FROM messages WHERE receiver=$1 AND seen=FALSE",
+      [req.query.me]
+    );
+    res.json({ ok:true, count:Number(r.rows[0].c) });
+  } catch (e) { res.json({ ok:false, count:0 }); }
 });
 
 app.get("/users", async (req, res) => {
   try {
     const me = req.query.me || "";
     const r = await pool.query(
-      `SELECT u.name, u.email,
+      `SELECT u.name, u.email, u.photo, u.last_seen, u.typing_to, u.typing_at,
         (SELECT text FROM messages
          WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
          ORDER BY id DESC LIMIT 1) AS last_text,
         (SELECT created_at FROM messages
          WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
          ORDER BY id DESC LIMIT 1) AS last_time
-       FROM app_users u
-       WHERE u.email <> $1
+       FROM app_users u WHERE u.email <> $1
        ORDER BY last_time DESC NULLS LAST, u.name`,
       [me]
     );
     res.json({ ok:true, users:r.rows });
-  } catch (e) {
-    res.json({ ok:false, users:[] });
-  }
+  } catch (e) { res.json({ ok:false, users:[] }); }
 });
 
 app.get("/messages", async (req, res) => {
@@ -210,29 +241,25 @@ app.get("/messages", async (req, res) => {
       [req.query.other, req.query.me]
     );
     const r = await pool.query(
-      `SELECT sender, receiver, text, created_at, seen FROM messages
+      `SELECT sender, receiver, text, image, created_at, seen FROM messages
        WHERE (sender=$1 AND receiver=$2) OR (sender=$2 AND receiver=$1)
        ORDER BY id`,
       [req.query.me, req.query.other]
     );
     res.json({ ok:true, messages:r.rows });
-  } catch (e) {
-    res.json({ ok:false, messages:[] });
-  }
+  } catch (e) { res.json({ ok:false, messages:[] }); }
 });
 
 app.post("/send-message", async (req, res) => {
   try {
-    const { sender, receiver, text } = req.body;
-    if (!sender || !receiver || !text) return res.json({ ok:false });
+    const { sender, receiver, text, image } = req.body;
+    if (!sender || !receiver || (!text && !image)) return res.json({ ok:false });
     await pool.query(
-      "INSERT INTO messages (sender, receiver, text) VALUES ($1,$2,$3)",
-      [sender, receiver, text]
+      "INSERT INTO messages (sender, receiver, text, image) VALUES ($1,$2,$3,$4)",
+      [sender, receiver, text || "", image || null]
     );
     res.json({ ok:true });
-  } catch (e) {
-    res.json({ ok:false });
-  }
+  } catch (e) { res.json({ ok:false }); }
 });
 
 app.post("/create-meeting", async (req, res) => {
@@ -249,28 +276,46 @@ app.post("/create-meeting", async (req, res) => {
       [title, date, time, host, fullName, gender, username, hash(password), department, location]
     );
     res.json({ ok:true, msg:"Meeting scheduled" });
-  } catch (e) {
-    console.log("Meeting error:", e.message);
-    res.json({ ok:false, msg:"Meeting could not be saved" });
-  }
+  } catch (e) { res.json({ ok:false, msg:"Meeting could not be saved" }); }
+});
+
+app.post("/update-meeting", async (req, res) => {
+  try {
+    const { id, title, date, time, fullName, gender, username, password, confirmPassword, department, location } = req.body;
+    if (!fullName || !title || !date || !time || !gender || !username || !department || !location)
+      return res.json({ ok:false, msg:"Please fill all fields" });
+    if (password && password !== confirmPassword)
+      return res.json({ ok:false, msg:"Password and Confirm Password do not match" });
+    if (password) {
+      await pool.query(
+        `UPDATE meetings SET title=$1, date=$2, time=$3, full_name=$4, gender=$5,
+         username=$6, meeting_password=$7, department=$8, location=$9, reminded=FALSE
+         WHERE id=$10`,
+        [title, date, time, fullName, gender, username, hash(password), department, location, id]
+      );
+    } else {
+      await pool.query(
+        `UPDATE meetings SET title=$1, date=$2, time=$3, full_name=$4, gender=$5,
+         username=$6, department=$7, location=$8, reminded=FALSE WHERE id=$9`,
+        [title, date, time, fullName, gender, username, department, location, id]
+      );
+    }
+    res.json({ ok:true, msg:"Meeting updated" });
+  } catch (e) { res.json({ ok:false, msg:"Meeting could not be updated" }); }
 });
 
 app.get("/meetings", async (req, res) => {
   try {
     const r = await pool.query("SELECT * FROM meetings ORDER BY date, time");
     res.json({ ok:true, meetings:r.rows });
-  } catch (e) {
-    res.json({ ok:false, meetings:[] });
-  }
+  } catch (e) { res.json({ ok:false, meetings:[] }); }
 });
 
 app.post("/delete-meeting", async (req, res) => {
   try {
     await pool.query("DELETE FROM meetings WHERE id=$1", [req.body.id]);
     res.json({ ok:true });
-  } catch (e) {
-    res.json({ ok:false });
-  }
+  } catch (e) { res.json({ ok:false }); }
 });
 
 function makeSummary(text) {
@@ -281,8 +326,7 @@ function makeSummary(text) {
   text.toLowerCase().replace(/[^a-z0-9 ]/g, "").split(" ")
     .forEach(w => { if (w.length > 3) words[w] = (words[w] || 0) + 1; });
   const scored = clean.map((s, i) => ({
-    s, i,
-    score: s.toLowerCase().split(" ").reduce((a, w) => a + (words[w] || 0), 0)
+    s, i, score: s.toLowerCase().split(" ").reduce((a, w) => a + (words[w] || 0), 0)
   }));
   return scored.sort((a, b) => b.score - a.score).slice(0, 3)
     .sort((a, b) => a.i - b.i).map(x => "- " + x.s).join("\n");
@@ -299,21 +343,16 @@ app.post("/summarize", async (req, res) => {
       [email, title || "Meeting Summary", notes, summary]
     );
     res.json({ ok:true, summary });
-  } catch (e) {
-    res.json({ ok:false, msg:"Summary could not be made" });
-  }
+  } catch (e) { res.json({ ok:false, msg:"Summary could not be made" }); }
 });
 
 app.get("/summaries", async (req, res) => {
   try {
     const r = await pool.query(
-      "SELECT * FROM summaries WHERE email=$1 ORDER BY id DESC",
-      [req.query.me]
+      "SELECT * FROM summaries WHERE email=$1 ORDER BY id DESC", [req.query.me]
     );
     res.json({ ok:true, summaries:r.rows });
-  } catch (e) {
-    res.json({ ok:false, summaries:[] });
-  }
+  } catch (e) { res.json({ ok:false, summaries:[] }); }
 });
 
 app.get("/", (req, res) => res.send(`<!DOCTYPE html>
@@ -417,17 +456,19 @@ app.get("/dashboard", (req, res) => res.send(`<!DOCTYPE html>
 *{box-sizing:border-box}
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#f8fafc 40%,#fdf4ff);display:flex}
 .sidebar{width:230px;min-height:100vh;background:linear-gradient(180deg,#312e81,#1e293b 45%,#0f172a);color:#cbd5e1;padding:22px 14px;position:sticky;top:0;height:100vh}
-.logo{color:#fff;font-size:20px;font-weight:bold;padding:4px 10px 22px;letter-spacing:.3px}
+.logo{color:#fff;font-size:20px;font-weight:bold;padding:4px 10px 22px}
 .menu a{display:block;color:#cbd5e1;text-decoration:none;padding:12px 14px;border-radius:10px;margin:4px 0;font-size:15px;cursor:pointer;transition:.2s}
 .menu a:hover{background:rgba(255,255,255,.1);color:#fff;transform:translateX(4px)}
 .menu a.active{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;box-shadow:0 6px 16px rgba(99,102,241,.45)}
+.badge{background:#ef4444;color:#fff;border-radius:12px;padding:1px 8px;font-size:12px;margin-left:6px;display:none}
 .main{flex:1;padding:20px 28px;min-width:0}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:16px}
 .topbar h2{margin:0;font-size:23px;color:#1e293b}
-.search{flex:1;max-width:420px;padding:12px 18px;border:1px solid #e2e8f0;border-radius:24px;outline:none;background:#fff;box-shadow:0 2px 8px rgba(0,0,0,.04)}
-.search:focus{border-color:#6366f1;box-shadow:0 0 0 4px rgba(99,102,241,.15)}
-.profile{display:flex;align-items:center;gap:10px;font-weight:600;color:#1e293b;background:#fff;padding:6px 14px 6px 6px;border-radius:24px;box-shadow:0 2px 8px rgba(0,0,0,.05)}
-.avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold}
+.search{flex:1;max-width:420px;padding:12px 18px;border:1px solid #e2e8f0;border-radius:24px;outline:none;background:#fff}
+.profile{display:flex;align-items:center;gap:10px;font-weight:600;color:#1e293b;background:#fff;padding:6px 14px 6px 6px;border-radius:24px}
+.avatar{width:40px;height:40px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold;overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.darkBtn{border:0;background:#1e293b;color:#fff;padding:11px 16px;border-radius:24px;cursor:pointer}
 .welcome{margin-top:20px;color:#fff;border-radius:18px;padding:32px;box-shadow:0 14px 30px rgba(99,102,241,.35);background:radial-gradient(circle at 88% 15%,rgba(255,255,255,.28) 0 70px,transparent 71px),radial-gradient(circle at 96% 90%,rgba(255,255,255,.18) 0 95px,transparent 96px),linear-gradient(135deg,#6366f1,#8b5cf6 55%,#c026d3)}
 .welcome h1{margin:0 0 8px;font-size:30px}
 .welcome p{margin:0;opacity:.92}
@@ -436,7 +477,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .stat:nth-child(2){border-top-color:#22c55e}
 .stat:nth-child(3){border-top-color:#f59e0b}
 .stat:nth-child(4){border-top-color:#ec4899}
-.stat:hover{transform:translateY(-5px);box-shadow:0 12px 24px rgba(0,0,0,.1)}
+.stat:hover{transform:translateY(-5px)}
 .stat h2{margin:0;font-size:30px;color:#1e293b}
 .stat p{margin:5px 0 0;color:#64748b}
 .cols{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-top:20px}
@@ -445,16 +486,21 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .meeting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #f1f5f9}
 .meeting b{color:#1e293b}
 .meeting small{color:#64748b;display:block;margin-top:3px}
-.join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 20px;border-radius:9px;cursor:pointer;box-shadow:0 6px 14px rgba(99,102,241,.35)}
+.join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 20px;border-radius:9px;cursor:pointer}
 .activity{padding:10px 0 10px 14px;border-bottom:1px solid #f1f5f9;border-left:3px solid #6366f1;color:#334155;font-size:14px;margin-bottom:6px}
 .activity small{color:#94a3b8;display:block;margin-top:2px}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:20px}
-.quick button{border:0;border-radius:16px;padding:24px 10px;font-size:16px;font-weight:600;cursor:pointer;color:#fff;transition:.2s;box-shadow:0 8px 18px rgba(0,0,0,.12)}
+.quick button{border:0;border-radius:16px;padding:24px 10px;font-size:16px;font-weight:600;cursor:pointer;color:#fff;transition:.2s}
 .quick button:nth-child(1){background:linear-gradient(135deg,#6366f1,#818cf8)}
 .quick button:nth-child(2){background:linear-gradient(135deg,#0ea5e9,#38bdf8)}
 .quick button:nth-child(3){background:linear-gradient(135deg,#f59e0b,#fbbf24)}
 .quick button:nth-child(4){background:linear-gradient(135deg,#22c55e,#4ade80)}
-.quick button:hover{transform:translateY(-5px);filter:brightness(1.06)}
+.quick button:hover{transform:translateY(-5px)}
+body.dark{background:#0f172a}
+body.dark .topbar h2,body.dark .stat h2,body.dark .panel h3,body.dark .meeting b{color:#f1f5f9}
+body.dark .stat,body.dark .panel,body.dark .profile{background:#1e293b;color:#f1f5f9}
+body.dark .search{background:#1e293b;color:#fff;border-color:#334155}
+body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
 @media(max-width:800px){
   .sidebar{display:none}
   .stats{grid-template-columns:1fr 1fr}
@@ -470,7 +516,8 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
     <a class="active">Dashboard</a>
     <a onclick="location.href='/schedule'">Schedule Meeting</a>
     <a onclick="location.href='/all-meetings'">All Meetings</a>
-    <a onclick="location.href='/chats'">Group Chat</a>
+    <a onclick="location.href='/calendar'">Calendar</a>
+    <a onclick="location.href='/chats'">Group Chat<span class="badge" id="badge"></span></a>
     <a onclick="location.href='/participants'">Participants</a>
     <a onclick="location.href='/ai-summary'">AI Summary</a>
     <a onclick="location.href='/settings'">Settings</a>
@@ -481,7 +528,8 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 <div class="main">
   <div class="topbar">
     <h2>Dashboard</h2>
-    <input class="search" placeholder="Search meetings...">
+    <input class="search" id="search" placeholder="Search meetings..." oninput="renderMeetings()">
+    <button class="darkBtn" onclick="toggleDark()">Dark Mode</button>
     <div class="profile">
       <div class="avatar" id="avatar">?</div>
       <span id="profileName"></span>
@@ -515,7 +563,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
   <div class="quick">
     <button onclick="location.href='/schedule'">Create Meeting</button>
     <button onclick="location.href='/all-meetings'">Join Meeting</button>
-    <button onclick="location.href='/schedule'">Schedule</button>
+    <button onclick="location.href='/calendar'">Calendar</button>
     <button onclick="location.href='/chats'">Chat</button>
   </div>
 </div>
@@ -524,37 +572,65 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 const name = localStorage.getItem("name") || "";
 const email = localStorage.getItem("email");
 if(!email) location.href = "/";
+if(localStorage.getItem("dark") === "1") document.body.classList.add("dark");
+function toggleDark(){
+  document.body.classList.toggle("dark");
+  localStorage.setItem("dark", document.body.classList.contains("dark") ? "1" : "0");
+}
 document.getElementById("welcome").innerText = "Welcome, " + name;
 document.getElementById("profileName").innerText = name;
 document.getElementById("avatar").innerText = name.charAt(0).toUpperCase();
+fetch("/me?me=" + encodeURIComponent(email)).then(r => r.json()).then(d => {
+  if(d.photo) document.getElementById("avatar").innerHTML = "<img src='" + d.photo + "'>";
+});
+function ping(){
+  fetch("/ping", { method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ email }) });
+  fetch("/unread?me=" + encodeURIComponent(email)).then(r => r.json()).then(d => {
+    const b = document.getElementById("badge");
+    b.innerText = d.count;
+    b.style.display = d.count ? "inline-block" : "none";
+  });
+}
+ping(); setInterval(ping, 5000);
 fetch("/users?me=" + encodeURIComponent(email))
   .then(r => r.json())
   .then(d => document.getElementById("participants").innerText = d.users.length + 1);
 fetch("/summaries?me=" + encodeURIComponent(email))
   .then(r => r.json())
   .then(d => document.getElementById("summaryCount").innerText = d.summaries.length);
-fetch("/meetings")
-  .then(r => r.json())
-  .then(d => {
-    const today = new Date().toISOString().slice(0,10);
-    const upcoming = d.meetings.filter(m => m.date >= today);
-    document.getElementById("totalMeetings").innerText = d.meetings.length;
-    document.getElementById("upcoming").innerText = upcoming.length;
-    const box = document.getElementById("meetingList");
-    if(!upcoming.length){
-      box.innerHTML = "<div class='meeting'><div><b>No meetings scheduled</b><small>Create your first meeting</small></div><button class='join' onclick=\\"location.href='/schedule'\\">Create</button></div>";
-      return;
-    }
-    box.innerHTML = "";
-    upcoming.slice(0,5).forEach(m => {
-      const div = document.createElement("div");
-      div.className = "meeting";
-      div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small></div><button class='join'>Join</button>";
-      div.querySelector("b").innerText = m.title;
-      div.querySelector("button").onclick = () => location.href = "/join?id=" + m.id + "&title=" + encodeURIComponent(m.title);
-      box.appendChild(div);
-    });
+let allMeetings = [];
+function renderMeetings(){
+  const q = document.getElementById("search").value.toLowerCase();
+  const today = new Date().toISOString().slice(0,10);
+  const list = allMeetings.filter(m =>
+    m.date >= today &&
+    (m.title + " " + (m.department || "") + " " + (m.full_name || "")).toLowerCase().includes(q)
+  );
+  const box = document.getElementById("meetingList");
+  if(!list.length){
+    box.innerHTML = "<div class='meeting'><div><b>No meetings found</b><small>Create your first meeting</small></div><button class='join' onclick=\\"location.href='/schedule'\\">Create</button></div>";
+    return;
+  }
+  box.innerHTML = "";
+  list.slice(0,5).forEach(m => {
+    const div = document.createElement("div");
+    div.className = "meeting";
+    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small></div><button class='join'>Join</button>";
+    div.querySelector("b").innerText = m.title;
+    div.querySelector("button").onclick = () =>
+      location.href = "/join?id=" + m.id + "&title=" + encodeURIComponent(m.title);
+    box.appendChild(div);
   });
+}
+fetch("/meetings").then(r => r.json()).then(d => {
+  allMeetings = d.meetings;
+  const today = new Date().toISOString().slice(0,10);
+  document.getElementById("totalMeetings").innerText = d.meetings.length;
+  document.getElementById("upcoming").innerText =
+    d.meetings.filter(m => m.date >= today).length;
+  renderMeetings();
+});
 </script></body></html>`));
 
 app.get("/schedule", (req, res) => res.send(`<!DOCTYPE html>
@@ -573,54 +649,23 @@ button{width:100%;padding:14px;margin-top:22px;border:0;border-radius:10px;backg
 #msg{color:#16a34a;text-align:center;min-height:20px;margin-top:12px}
 </style></head><body>
 <div class="box">
-<h2>Schedule Meeting</h2>
+<h2 id="heading">Schedule Meeting</h2>
 <p>Fill the details and save your meeting.</p>
-
-<label>Full Name</label>
-<input id="fullName" placeholder="Enter your full name">
-
-<label>Project Title</label>
-<input id="title" placeholder="Example: Project Discussion">
-
-<label>Date</label>
-<input id="date" type="date">
-
-<label>Time</label>
-<input id="time" type="time">
-
+<label>Full Name</label><input id="fullName" placeholder="Enter your full name">
+<label>Project Title</label><input id="title" placeholder="Example: Project Discussion">
+<label>Date</label><input id="date" type="date">
+<label>Time</label><input id="time" type="time">
 <label>Gender</label>
-<select id="gender">
-  <option value="">Select Gender</option>
-  <option>Male</option>
-  <option>Female</option>
-  <option>Other</option>
-</select>
-
-<label>Username</label>
-<input id="username" placeholder="Enter username">
-
-<label>Password</label>
-<input id="password" type="password" placeholder="Enter password">
-
-<label>Confirm Password</label>
-<input id="confirmPassword" type="password" placeholder="Enter password again">
-
+<select id="gender"><option value="">Select Gender</option><option>Male</option><option>Female</option><option>Other</option></select>
+<label>Username</label><input id="username" placeholder="Enter username">
+<label>Password</label><input id="password" type="password" placeholder="Enter password">
+<label>Confirm Password</label><input id="confirmPassword" type="password" placeholder="Enter password again">
 <label>Department</label>
-<select id="department">
-  <option value="">Select Department</option>
-  <option>IT</option>
-  <option>HR</option>
-  <option>Sales</option>
-  <option>Marketing</option>
-  <option>Finance</option>
-  <option>Other</option>
-</select>
-
+<select id="department"><option value="">Select Department</option><option>IT</option><option>HR</option><option>Sales</option><option>Marketing</option><option>Finance</option><option>Other</option></select>
 <label>Location</label>
 <input id="location" placeholder="Your current location">
 <button class="loc" onclick="getLocation()">Use My Current Location</button>
-
-<button onclick="save()">Schedule Meeting</button>
+<button id="saveBtn" onclick="save()">Schedule Meeting</button>
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
 <p id="msg"></p>
 </div>
@@ -628,7 +673,24 @@ button{width:100%;padding:14px;margin-top:22px;border:0;border-radius:10px;backg
 if(!localStorage.getItem("email")) location.href = "/";
 document.getElementById("fullName").value = localStorage.getItem("name") || "";
 const v = id => document.getElementById(id).value.trim();
-
+const editId = new URLSearchParams(location.search).get("id");
+if(editId){
+  document.getElementById("heading").innerText = "Edit Meeting";
+  document.getElementById("saveBtn").innerText = "Update Meeting";
+  document.getElementById("password").placeholder = "Leave blank to keep old password";
+  fetch("/meetings").then(r => r.json()).then(d => {
+    const m = d.meetings.find(x => String(x.id) === editId);
+    if(!m) return;
+    document.getElementById("fullName").value = m.full_name || "";
+    document.getElementById("title").value = m.title || "";
+    document.getElementById("date").value = m.date || "";
+    document.getElementById("time").value = m.time || "";
+    document.getElementById("gender").value = m.gender || "";
+    document.getElementById("username").value = m.username || "";
+    document.getElementById("department").value = m.department || "";
+    document.getElementById("location").value = m.location || "";
+  });
+}
 function getLocation(){
   const msg = document.getElementById("msg");
   msg.innerText = "Finding your location...";
@@ -639,21 +701,15 @@ function getLocation(){
       const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + lat + "&lon=" + lon);
       const d = await r.json();
       document.getElementById("location").value = d.display_name || (lat + ", " + lon);
-    }catch(e){
-      document.getElementById("location").value = lat + ", " + lon;
-    }
+    }catch(e){ document.getElementById("location").value = lat + ", " + lon; }
     msg.innerText = "Location added";
-  }, () => {
-    msg.innerText = "Please allow location permission";
-  });
+  }, () => { msg.innerText = "Please allow location permission"; });
 }
-
 async function save(){
-  const r = await fetch("/create-meeting", {
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
+  const r = await fetch(editId ? "/update-meeting" : "/create-meeting", {
+    method:"POST", headers:{"Content-Type":"application/json"},
     body:JSON.stringify({
-      fullName:v("fullName"), title:v("title"), date:v("date"), time:v("time"),
+      id:editId, fullName:v("fullName"), title:v("title"), date:v("date"), time:v("time"),
       gender:v("gender"), username:v("username"), password:v("password"),
       confirmPassword:v("confirmPassword"), department:v("department"),
       location:v("location"), host:localStorage.getItem("email")
@@ -670,14 +726,16 @@ app.get("/all-meetings", (req, res) => res.send(`<!DOCTYPE html>
 <title>All Meetings</title>
 <style>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
-.wrap{width:94%;max-width:640px;margin:26px 0}
+.wrap{width:94%;max-width:680px;margin:26px 0}
 h2{color:#1e293b}
-.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;justify-content:space-between;align-items:center}
+.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;justify-content:space-between;align-items:center;gap:10px}
 .card b{color:#1e293b}
 .card small{color:#64748b;display:block;margin-top:4px}
-.join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 16px;border-radius:9px;cursor:pointer;margin-right:8px}
-.del{background:#fee2e2;color:#dc2626;border:0;padding:9px 16px;border-radius:9px;cursor:pointer}
+.join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
+.edit{background:#fef3c7;color:#92400e;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
+.del{background:#fee2e2;color:#dc2626;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
 .back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
+.btns{display:flex;gap:8px;flex-shrink:0}
 </style></head><body>
 <div class="wrap">
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
@@ -695,16 +753,16 @@ async function load(){
   d.meetings.forEach(m => {
     const div = document.createElement("div");
     div.className = "card";
-    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small><small class='extra'></small></div><div><button class='join'>Join</button><button class='del'>Delete</button></div>";
+    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small><small class='extra'></small></div><div class='btns'><button class='join'>Join</button><button class='edit'>Edit</button><button class='del'>Delete</button></div>";
     div.querySelector("b").innerText = m.title;
     div.querySelector(".extra").innerText =
       [m.full_name, m.department, m.location].filter(Boolean).join(" | ");
     div.querySelector(".join").onclick = () =>
       location.href = "/join?id=" + m.id + "&title=" + encodeURIComponent(m.title);
+    div.querySelector(".edit").onclick = () => location.href = "/schedule?id=" + m.id;
     div.querySelector(".del").onclick = async () => {
       await fetch("/delete-meeting", {
-        method:"POST",
-        headers:{"Content-Type":"application/json"},
+        method:"POST", headers:{"Content-Type":"application/json"},
         body:JSON.stringify({ id:m.id })
       });
       load();
@@ -715,13 +773,72 @@ async function load(){
 load();
 </script></body></html>`));
 
+app.get("/calendar", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Calendar</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
+.wrap{width:94%;max-width:680px;margin:26px 0}
+h2{color:#1e293b}
+.back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:16px}
+.day{background:#fff;border-radius:12px;padding:14px 6px;text-align:center;color:#334155;box-shadow:0 2px 8px rgba(0,0,0,.04);min-height:52px}
+.day.head{background:#312e81;color:#fff;font-weight:600;min-height:auto}
+.day.has{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700}
+.day small{display:block;font-size:10px;margin-top:4px}
+.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05)}
+.card small{color:#64748b;display:block;margin-top:4px}
+</style></head><body>
+<div class="wrap">
+<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
+<h2 id="month"></h2>
+<div class="grid" id="grid"></div>
+<h2>Meetings This Month</h2>
+<div id="list">Loading...</div>
+</div>
+<script>
+if(!localStorage.getItem("email")) location.href = "/";
+fetch("/meetings").then(r => r.json()).then(d => {
+  const now = new Date();
+  const y = now.getFullYear(), mo = now.getMonth();
+  document.getElementById("month").innerText =
+    now.toLocaleString("en", { month:"long", year:"numeric" });
+  const byDate = {};
+  d.meetings.forEach(m => { (byDate[m.date] = byDate[m.date] || []).push(m); });
+  const grid = document.getElementById("grid");
+  ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].forEach(x => {
+    grid.innerHTML += "<div class='day head'>" + x + "</div>";
+  });
+  const first = new Date(y, mo, 1).getDay();
+  const days = new Date(y, mo + 1, 0).getDate();
+  for(let i = 0; i < first; i++) grid.innerHTML += "<div></div>";
+  for(let day = 1; day <= days; day++){
+    const key = y + "-" + String(mo + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
+    const has = byDate[key];
+    grid.innerHTML += "<div class='day" + (has ? " has" : "") + "'>" + day +
+      (has ? "<small>" + has.length + " meeting</small>" : "") + "</div>";
+  }
+  const prefix = y + "-" + String(mo + 1).padStart(2, "0");
+  const list = d.meetings.filter(m => m.date.startsWith(prefix));
+  const box = document.getElementById("list");
+  if(!list.length){ box.innerHTML = "<p>No meetings this month.</p>"; return; }
+  box.innerHTML = "";
+  list.forEach(m => {
+    const div = document.createElement("div");
+    div.className = "card";
+    div.innerHTML = "<b></b><small>" + m.date + " at " + m.time + "</small>";
+    div.querySelector("b").innerText = m.title;
+    box.appendChild(div);
+  });
+});
+</script></body></html>`));
+
 app.get("/join", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Join Meeting</title>
 <style>
 body{margin:0;font-family:'Segoe UI',Arial;background:#0f172a}
 .head{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;color:#fff}
-.head b{font-size:17px}
 .head button{background:#dc2626;color:#fff;border:0;padding:10px 20px;border-radius:9px;cursor:pointer;font-weight:600}
 iframe{width:100%;height:calc(100vh - 58px);border:0;display:block}
 </style></head><body>
@@ -733,9 +850,8 @@ iframe{width:100%;height:calc(100vh - 58px);border:0;display:block}
 <script>
 if(!localStorage.getItem("email")) location.href = "/";
 const q = new URLSearchParams(location.search);
-const id = q.get("id") || "1";
 document.getElementById("title").innerText = q.get("title") || "Meeting";
-const room = "AIMeetingAssistantRoom" + id;
+const room = "AIMeetingAssistantRoom" + (q.get("id") || "1");
 const name = encodeURIComponent(localStorage.getItem("name") || "Guest");
 document.getElementById("video").src =
   "https://meet.jit.si/" + room + "#userInfo.displayName=%22" + name + "%22";
@@ -749,9 +865,11 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .wrap{width:94%;max-width:640px;margin:26px 0}
 h2{color:#1e293b}
 .card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;align-items:center;gap:14px}
-.avatar{width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:bold;flex-shrink:0}
-.card b{color:#1e293b}
+.avatar{width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:bold;flex-shrink:0;overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover}
 .card small{color:#64748b;display:block;margin-top:3px}
+.dot{width:10px;height:10px;border-radius:50%;background:#cbd5e1;display:inline-block}
+.dot.on{background:#22c55e}
 .chat{margin-left:auto;background:linear-gradient(135deg,#22c55e,#4ade80);color:#fff;border:0;padding:9px 18px;border-radius:9px;cursor:pointer}
 .back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
 </style></head><body>
@@ -763,25 +881,31 @@ h2{color:#1e293b}
 <script>
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
-fetch("/users?me=" + encodeURIComponent(me))
-  .then(r => r.json())
-  .then(d => {
-    const box = document.getElementById("list");
-    const meCard = document.createElement("div");
-    meCard.className = "card";
-    meCard.innerHTML = "<div class='avatar'>" + (localStorage.getItem("name") || "?").charAt(0).toUpperCase() + "</div><div><b></b><small>" + me + " (You)</small></div>";
-    meCard.querySelector("b").innerText = localStorage.getItem("name") || "";
-    box.innerHTML = "";
-    box.appendChild(meCard);
-    d.users.forEach(u => {
-      const div = document.createElement("div");
-      div.className = "card";
-      div.innerHTML = "<div class='avatar'>" + u.name.charAt(0).toUpperCase() + "</div><div><b></b><small>" + u.email + "</small></div><button class='chat'>Chat</button>";
-      div.querySelector("b").innerText = u.name;
-      div.querySelector("button").onclick = () => location.href = "/chats";
-      box.appendChild(div);
-    });
+const online = u => u.last_seen && (Date.now() - new Date(u.last_seen)) < 20000;
+fetch("/users?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
+  const box = document.getElementById("list");
+  box.innerHTML = "";
+  const meCard = document.createElement("div");
+  meCard.className = "card";
+  meCard.innerHTML = "<div class='avatar'>" + (localStorage.getItem("name") || "?").charAt(0).toUpperCase() + "</div><div><b></b><small>" + me + " (You)</small></div>";
+  meCard.querySelector("b").innerText = localStorage.getItem("name") || "";
+  box.appendChild(meCard);
+  fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(x => {
+    if(x.photo) meCard.querySelector(".avatar").innerHTML = "<img src='" + x.photo + "'>";
   });
+  d.users.forEach(u => {
+    const div = document.createElement("div");
+    div.className = "card";
+    div.innerHTML = "<div class='avatar'>" +
+      (u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase()) +
+      "</div><div><b></b><small>" + u.email + "</small><small><span class='dot" +
+      (online(u) ? " on" : "") + "'></span> " + (online(u) ? "Online" : "Offline") +
+      "</small></div><button class='chat'>Chat</button>";
+    div.querySelector("b").innerText = u.name;
+    div.querySelector("button").onclick = () => location.href = "/chats";
+    box.appendChild(div);
+  });
+});
 </script></body></html>`));
 
 app.get("/ai-summary", (req, res) => res.send(`<!DOCTYPE html>
@@ -801,7 +925,6 @@ button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;backg
 #result{display:none;background:#eef2ff;border-radius:12px;padding:18px;margin-top:18px;white-space:pre-line;color:#1e293b;line-height:1.6}
 #msg{color:#dc2626;text-align:center}
 .card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05)}
-.card b{color:#1e293b}
 .card div{white-space:pre-line;color:#334155;margin-top:8px;line-height:1.6}
 </style></head><body>
 <div class="wrap">
@@ -825,8 +948,7 @@ const me = localStorage.getItem("email");
 if(!me) location.href = "/";
 async function generate(){
   const r = await fetch("/summarize", {
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
+    method:"POST", headers:{"Content-Type":"application/json"},
     body:JSON.stringify({
       email:me,
       title:document.getElementById("title").value.trim(),
@@ -874,24 +996,26 @@ input:disabled{background:#f8fafc;color:#64748b}
 button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
 .back{background:#f1f5f9;color:#334155}
 #msg{color:#16a34a;text-align:center;min-height:20px}
+#preview{width:90px;height:90px;border-radius:50%;object-fit:cover;display:none;margin:8px auto}
 </style></head><body>
 <div class="box">
 <h2>Settings</h2>
 <p>Update your profile and password.</p>
-
+<img id="preview">
+<label>Profile Photo</label>
+<input id="photo" type="file" accept="image/*">
+<button onclick="savePhoto()">Save Photo</button>
 <label>Full Name</label>
 <input id="name">
 <label>Email</label>
 <input id="email" disabled>
 <button onclick="saveName()">Save Name</button>
-
 <h3>Change Password</h3>
 <label>Current Password</label>
 <input id="currentPassword" type="password" placeholder="Enter current password">
 <label>New Password</label>
 <input id="newPassword" type="password" placeholder="Enter new password">
 <button onclick="savePassword()">Change Password</button>
-
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
 <p id="msg"></p>
 </div>
@@ -900,19 +1024,37 @@ const me = localStorage.getItem("email");
 if(!me) location.href = "/";
 document.getElementById("name").value = localStorage.getItem("name") || "";
 document.getElementById("email").value = me;
+fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
+  if(d.photo){
+    const img = document.getElementById("preview");
+    img.src = d.photo; img.style.display = "block";
+  }
+});
 const say = t => document.getElementById("msg").innerText = t;
 async function post(url, data){
   const r = await fetch(url, {
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
+    method:"POST", headers:{"Content-Type":"application/json"},
     body:JSON.stringify(data)
   });
   return r.json();
 }
+function savePhoto(){
+  const file = document.getElementById("photo").files[0];
+  if(!file){ say("Please select a photo"); return; }
+  const reader = new FileReader();
+  reader.onload = async () => {
+    const d = await post("/upload-photo", { email:me, photo:reader.result });
+    say(d.msg);
+    if(d.ok){
+      const img = document.getElementById("preview");
+      img.src = reader.result; img.style.display = "block";
+    }
+  };
+  reader.readAsDataURL(file);
+}
 async function saveName(){
   const d = await post("/update-name", {
-    email:me,
-    name:document.getElementById("name").value.trim()
+    email:me, name:document.getElementById("name").value.trim()
   });
   say(d.msg);
   if(d.ok) localStorage.setItem("name", d.name);
@@ -940,7 +1082,8 @@ body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:
 .header button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer}
 #list{background:#fff;min-height:100vh}
 .user{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #eee;cursor:pointer}
-.avatar{width:50px;height:50px;border-radius:50%;background:#128c7e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:bold;flex-shrink:0}
+.avatar{width:50px;height:50px;border-radius:50%;background:#128c7e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:bold;flex-shrink:0;overflow:hidden}
+.avatar img{width:100%;height:100%;object-fit:cover}
 .info{flex:1;min-width:0}
 .name{font-size:17px;color:#111}
 .last{font-size:14px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -951,12 +1094,14 @@ body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:
 .back{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
 #msgs{flex:1;overflow-y:auto;padding:14px;background:#ece5dd}
 .bubble{max-width:78%;padding:8px 10px 5px;border-radius:8px;margin:5px 0;width:fit-content;box-shadow:0 1px 1px rgba(0,0,0,.15);font-size:15px}
+.bubble img{max-width:220px;border-radius:8px;display:block}
 .me{background:#dcf8c6;margin-left:auto}
 .other{background:#fff}
 .meta{font-size:11px;color:#667781;text-align:right;margin-left:14px}
 .tick{color:#34b7f1}
-.row{display:flex;gap:8px;padding:8px;background:#f0f0f0}
-.row input{flex:1;padding:13px 16px;border:0;border-radius:24px;font-size:16px;outline:none}
+.row{display:flex;gap:8px;padding:8px;background:#f0f0f0;align-items:center}
+.row input[type=text]{flex:1;padding:13px 16px;border:0;border-radius:24px;font-size:16px;outline:none}
+.photoBtn{width:50px;height:50px;border-radius:50%;background:#fff;border:0;font-size:20px;cursor:pointer;flex-shrink:0}
 .send{height:50px;padding:0 18px;border:0;border-radius:24px;background:#25d366;color:#fff;font-size:15px;cursor:pointer}
 </style></head><body>
 
@@ -974,12 +1119,15 @@ body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:
     <div class="avatar" id="chatAvatar">?</div>
     <div>
       <div id="chatName" style="font-size:17px"></div>
-      <div style="font-size:12px;opacity:.85">online</div>
+      <div id="chatStatus" style="font-size:12px;opacity:.85">offline</div>
     </div>
   </div>
   <div id="msgs"></div>
   <div class="row">
-    <input id="text" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
+    <button class="photoBtn" onclick="document.getElementById('photoFile').click()">+</button>
+    <input id="photoFile" type="file" accept="image/*" style="display:none" onchange="sendPhoto()">
+    <input id="text" type="text" placeholder="Message"
+      onkeydown="if(event.key==='Enter')sendMsg()" oninput="typing()">
     <button class="send" onclick="sendMsg()">Send</button>
   </div>
 </div>
@@ -988,8 +1136,13 @@ body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
 let other = null, timer = null;
-
 const fmt = t => t ? new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "";
+function ping(typingTo){
+  fetch("/ping", { method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ email:me, typingTo:typingTo || null }) });
+}
+ping(); setInterval(() => ping(other), 8000);
+function typing(){ ping(other); }
 
 async function loadUsers(){
   const r = await fetch("/users?me=" + encodeURIComponent(me));
@@ -1004,7 +1157,7 @@ async function loadUsers(){
     const div = document.createElement("div");
     div.className = "user";
     div.innerHTML =
-      "<div class='avatar'>" + u.name.charAt(0).toUpperCase() + "</div>" +
+      "<div class='avatar'>" + (u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase()) + "</div>" +
       "<div class='info'><div class='name'></div><div class='last'></div></div>" +
       "<div class='time'>" + fmt(u.last_time) + "</div>";
     div.querySelector(".name").innerText = u.name;
@@ -1018,17 +1171,30 @@ function openChat(u){
   document.getElementById("home").style.display = "none";
   document.getElementById("chat").style.display = "flex";
   document.getElementById("chatName").innerText = u.name;
-  document.getElementById("chatAvatar").innerText = u.name.charAt(0).toUpperCase();
+  document.getElementById("chatAvatar").innerHTML =
+    u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase();
   loadMsgs();
   timer = setInterval(loadMsgs, 3000);
 }
 function back(){
   clearInterval(timer);
+  other = null;
   document.getElementById("chat").style.display = "none";
   document.getElementById("home").style.display = "block";
   loadUsers();
 }
+async function loadStatus(){
+  const r = await fetch("/users?me=" + encodeURIComponent(me));
+  const d = await r.json();
+  const u = d.users.find(x => x.email === other);
+  if(!u) return;
+  const isTyping = u.typing_to === me && (Date.now() - new Date(u.typing_at)) < 5000;
+  const isOnline = u.last_seen && (Date.now() - new Date(u.last_seen)) < 20000;
+  document.getElementById("chatStatus").innerText =
+    isTyping ? "typing..." : (isOnline ? "online" : "offline");
+}
 async function loadMsgs(){
+  loadStatus();
   const r = await fetch("/messages?me=" + encodeURIComponent(me) + "&other=" + encodeURIComponent(other));
   const d = await r.json();
   const box = document.getElementById("msgs");
@@ -1036,14 +1202,17 @@ async function loadMsgs(){
   d.messages.forEach(m => {
     const div = document.createElement("div");
     div.className = "bubble " + (m.sender === me ? "me" : "other");
+    if(m.image){
+      const img = document.createElement("img");
+      img.src = m.image;
+      div.appendChild(img);
+    }
     const span = document.createElement("span");
-    span.innerText = m.text;
+    span.innerText = m.text || "";
     const meta = document.createElement("span");
     meta.className = "meta";
     meta.innerHTML = fmt(m.created_at) +
-      (m.sender === me
-        ? (m.seen ? " <span class='tick'>✓✓</span>" : " ✓")
-        : "");
+      (m.sender === me ? (m.seen ? " <span class='tick'>✓✓</span>" : " ✓") : "");
     div.appendChild(span);
     div.appendChild(meta);
     box.appendChild(div);
@@ -1056,11 +1225,23 @@ async function sendMsg(){
   if(!text) return;
   input.value = "";
   await fetch("/send-message", {
-    method:"POST",
-    headers:{"Content-Type":"application/json"},
+    method:"POST", headers:{"Content-Type":"application/json"},
     body:JSON.stringify({ sender:me, receiver:other, text })
   });
   loadMsgs();
+}
+function sendPhoto(){
+  const file = document.getElementById("photoFile").files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = async () => {
+    await fetch("/send-message", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ sender:me, receiver:other, text:"", image:reader.result })
+    });
+    loadMsgs();
+  };
+  reader.readAsDataURL(file);
 }
 loadUsers();
 setInterval(() => {
