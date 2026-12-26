@@ -80,7 +80,7 @@ app.post("/login", async (req, res) => {
     const { email, password } = req.body;
     const u = await findUser(email);
     if (!u || u.password !== hash(password || "")) return res.json({ ok:false, msg:"Wrong email or password" });
-    res.json({ ok:true, msg:"Welcome " + u.name });
+    res.json({ ok:true, msg:"Welcome " + u.name, name:u.name });
   } catch (e) {
     res.json({ ok:false, msg:"Login failed. Please try again." });
   }
@@ -155,7 +155,9 @@ async function post(url,data){
 async function mainAction(){
   if(mode==="login"){
     const d=await post("/login",{email:v("email"),password:v("password")});
-    say(d.msg); return;
+    say(d.msg);
+    if(d.ok){ localStorage.setItem("name", d.name); location.href="/dashboard"; }
+    return;
   }
   if(mode==="forgot"){
     say("Sending OTP, please wait...");
@@ -203,6 +205,24 @@ function showForgot(){
   el("forgot").style.display="none";
   say("");
 }
+</script></body></html>`));
+
+app.get("/dashboard", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard</title>
+<style>
+body{margin:0;font-family:Arial;background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#fff;display:flex;justify-content:center;align-items:center;min-height:100vh}
+.box{background:rgba(255,255,255,.08);padding:30px;border-radius:16px;width:90%;max-width:380px;text-align:center}
+button{width:100%;padding:12px;margin:8px 0;border:0;border-radius:8px;background:#00c853;color:#fff;font-size:16px;cursor:pointer}
+</style></head><body>
+<div class="box">
+<h1>AI Meeting Assistant</h1>
+<h3 id="welcome"></h3>
+<button onclick="alert('Meeting feature have banavsu')">Create Meeting</button>
+<button onclick="localStorage.clear();location.href='/'">Logout</button>
+</div>
+<script>
+document.getElementById("welcome").innerText = "Welcome " + (localStorage.getItem("name") || "");
 </script></body></html>`));
 
 app.listen(process.env.PORT || 3000, () => console.log("Server is running"));
