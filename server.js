@@ -1,4 +1,9 @@
-const app=express();app.use(express.json({limit:"10mb"}));
+Ye lo pura code. Is baar pehli line alag alag chhoti line me likhi hai taaki copy me chhute nahi. Copy karte time sabse upar wali *const express* wali line se shuru karna:
+const express=require("express");
+const crypto=require("crypto");
+const {Pool}=require("pg");
+const app=express();
+app.use(express.json({limit:"10mb"}));
 const pool=new Pool({connectionString:process.env.DATABASE_URL,ssl:{rejectUnauthorized:false}});
 async function initDB(){
 await pool.query(`CREATE TABLE IF NOT EXISTS app_users(id SERIAL PRIMARY KEY,name TEXT,email TEXT UNIQUE,password TEXT)`);
@@ -998,3 +1003,14 @@ loadUsers();setInterval(loadUsers,5000);
 initDB().then(()=>app.listen(process.env.PORT||3000,()=>console.log("Server is running")))
 .catch(e=>{console.log("Database error:",e.message);
 app.listen(process.env.PORT||3000,()=>console.log("Server is running"));});
+Paste karne se pehle ye dhyaan rakhna:
+
+- *1.* GitHub me `server.js` kholo, pencil dabao
+- *2.* Purana code pura select karo: *Ctrl + A*, phir *Delete*
+- *3.* Ab naya code paste karo
+- *4.* Sabse upar dekho, pehli line ye honi chahiye: `const express=require("express");`
+- *5.* Neeche ja kar aakhri line dekho, ye honi chahiye: `app.listen(process.env.PORT||3000,()=>console.log("Server is running"));});`
+- *6.* *Commit changes* dabao
+- *7.* Render ke *Logs* me *Server is running* aana chahiye
+
+Paste karke batao, pehli line dikhi kya?
