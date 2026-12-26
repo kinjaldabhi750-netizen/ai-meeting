@@ -187,7 +187,7 @@ button{width:100%;padding:12px;margin:8px 0;border:0;border-radius:24px;backgrou
 a{color:#128c7e;cursor:pointer}
 </style></head><body>
 <div class="box">
-<h1>💬 AI Meeting</h1>
+<h1>AI Meeting</h1>
 <h3 id="title">Create Account</h3>
 <input id="name" placeholder="Full Name">
 <input id="email" type="email" placeholder="Email">
@@ -271,10 +271,43 @@ function showForgot(){
 
 app.get("/dashboard", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dashboard</title>
+<style>
+body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:center}
+.wrap{width:100%;max-width:430px;min-height:100vh;background:#ece5dd}
+.header{background:#075e54;color:#fff;padding:16px;display:flex;justify-content:space-between;align-items:center}
+.header h2{margin:0;font-size:20px}
+.header button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer}
+.welcome{padding:20px 16px 6px;font-size:18px;color:#111}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:16px}
+.card{background:#fff;border:0;border-radius:14px;padding:26px 10px;font-size:16px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+</style></head><body>
+<div class="wrap">
+  <div class="header">
+    <h2>AI Meeting</h2>
+    <button onclick="localStorage.clear();location.href='/'">Logout</button>
+  </div>
+  <div class="welcome" id="welcome"></div>
+  <div class="grid">
+    <button class="card" onclick="location.href='/chats'">Chats</button>
+    <button class="card" onclick="alert('Meeting have banavsu')">Create Meeting</button>
+    <button class="card" onclick="alert('Join Meeting have banavsu')">Join Meeting</button>
+    <button class="card" onclick="alert('Profile have banavsu')">Profile</button>
+  </div>
+</div>
+<script>
+if(!localStorage.getItem("email")) location.href = "/";
+document.getElementById("welcome").innerText = "Welcome " + (localStorage.getItem("name") || "");
+</script></body></html>`));
+
+app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Chats</title>
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:Arial;background:#ece5dd}
+body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:center}
+#home,#chat{width:100%;max-width:430px;background:#ece5dd;box-shadow:0 0 20px rgba(0,0,0,.4)}
+#home{min-height:100vh}
 .header{background:#075e54;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
 .header h2{margin:0;font-size:20px}
 .header button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer}
@@ -297,12 +330,12 @@ body{margin:0;font-family:Arial;background:#ece5dd}
 .tick{color:#34b7f1}
 .row{display:flex;gap:8px;padding:8px;background:#f0f0f0}
 .row input{flex:1;padding:13px 16px;border:0;border-radius:24px;font-size:16px;outline:none}
-.send{width:50px;height:50px;border:0;border-radius:50%;background:#25d366;color:#fff;font-size:20px;cursor:pointer}
+.send{height:50px;padding:0 18px;border:0;border-radius:24px;background:#25d366;color:#fff;font-size:15px;cursor:pointer}
 </style></head><body>
 
 <div id="home">
   <div class="header">
-    <h2>💬 AI Meeting</h2>
+    <h2><span style="cursor:pointer" onclick="location.href='/dashboard'">←</span> Chats</h2>
     <button onclick="localStorage.clear();location.href='/'">Logout</button>
   </div>
   <div id="list"><p style="padding:16px">Loading...</p></div>
@@ -320,7 +353,7 @@ body{margin:0;font-family:Arial;background:#ece5dd}
   <div id="msgs"></div>
   <div class="row">
     <input id="text" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
-    <button class="send" onclick="sendMsg()">➤</button>
+    <button class="send" onclick="sendMsg()">Send</button>
   </div>
 </div>
 
