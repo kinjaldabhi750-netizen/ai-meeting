@@ -271,33 +271,117 @@ function showForgot(){
 
 app.get("/dashboard", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dashboard</title>
+<title>Dashboard - AI Meeting</title>
 <style>
-body{margin:0;font-family:Arial;background:#111b21;display:flex;justify-content:center}
-.wrap{width:100%;max-width:430px;min-height:100vh;background:#ece5dd}
-.header{background:#075e54;color:#fff;padding:16px;display:flex;justify-content:space-between;align-items:center}
-.header h2{margin:0;font-size:20px}
-.header button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer}
-.welcome{padding:20px 16px 6px;font-size:18px;color:#111}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;padding:16px}
-.card{background:#fff;border:0;border-radius:14px;padding:26px 10px;font-size:16px;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.15)}
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI',Arial;background:#f4f6fb;display:flex}
+.sidebar{width:230px;min-height:100vh;background:linear-gradient(180deg,#1e293b,#0f172a);color:#cbd5e1;padding:20px 14px;position:sticky;top:0;height:100vh}
+.logo{color:#fff;font-size:19px;font-weight:bold;padding:4px 10px 20px}
+.menu a{display:block;color:#cbd5e1;text-decoration:none;padding:11px 12px;border-radius:8px;margin:3px 0;font-size:15px;cursor:pointer}
+.menu a:hover{background:rgba(255,255,255,.08)}
+.menu a.active{background:#6366f1;color:#fff}
+.main{flex:1;padding:18px 26px;min-width:0}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:16px}
+.topbar h2{margin:0;font-size:22px;color:#1e293b}
+.search{flex:1;max-width:420px;padding:11px 16px;border:1px solid #e2e8f0;border-radius:24px;outline:none}
+.profile{display:flex;align-items:center;gap:10px;font-weight:600;color:#1e293b}
+.avatar{width:40px;height:40px;border-radius:50%;background:#6366f1;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:bold}
+.welcome{margin-top:20px;background:linear-gradient(135deg,#667eea,#764ba2);color:#fff;border-radius:16px;padding:28px}
+.welcome h1{margin:0 0 8px;font-size:28px}
+.welcome p{margin:0;opacity:.9}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:20px}
+.stat{background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+.stat h2{margin:0;font-size:28px;color:#1e293b}
+.stat p{margin:4px 0 0;color:#64748b}
+.cols{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-top:20px}
+.panel{background:#fff;border-radius:14px;padding:20px;box-shadow:0 2px 8px rgba(0,0,0,.05)}
+.panel h3{margin:0 0 14px;color:#1e293b}
+.meeting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #f1f5f9}
+.meeting b{color:#1e293b}
+.meeting small{color:#64748b;display:block;margin-top:3px}
+.join{background:#6366f1;color:#fff;border:0;padding:8px 18px;border-radius:8px;cursor:pointer}
+.activity{padding:10px 0;border-bottom:1px solid #f1f5f9;color:#334155;font-size:14px}
+.activity small{color:#94a3b8;display:block;margin-top:2px}
+.quick{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:20px}
+.quick button{background:#fff;border:0;border-radius:14px;padding:22px 10px;font-size:15px;cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.05);color:#1e293b}
+@media(max-width:800px){
+  .sidebar{display:none}
+  .stats{grid-template-columns:1fr 1fr}
+  .cols{grid-template-columns:1fr}
+  .quick{grid-template-columns:1fr 1fr}
+  .search{display:none}
+}
 </style></head><body>
-<div class="wrap">
-  <div class="header">
-    <h2>AI Meeting</h2>
-    <button onclick="localStorage.clear();location.href='/'">Logout</button>
-  </div>
-  <div class="welcome" id="welcome"></div>
-  <div class="grid">
-    <button class="card" onclick="location.href='/chats'">Chats</button>
-    <button class="card" onclick="alert('Meeting have banavsu')">Create Meeting</button>
-    <button class="card" onclick="alert('Join Meeting have banavsu')">Join Meeting</button>
-    <button class="card" onclick="alert('Profile have banavsu')">Profile</button>
+
+<div class="sidebar">
+  <div class="logo">AI Meeting</div>
+  <div class="menu">
+    <a class="active">Dashboard</a>
+    <a onclick="alert('Schedule Meeting have banavsu')">Schedule Meeting</a>
+    <a onclick="alert('My Meetings have banavsu')">My Meetings</a>
+    <a onclick="location.href='/chats'">Group Chat</a>
+    <a onclick="location.href='/chats'">Participants</a>
+    <a onclick="alert('AI Summary have banavsu')">AI Summary</a>
+    <a onclick="alert('Settings have banavsu')">Settings</a>
+    <a onclick="localStorage.clear();location.href='/'">Logout</a>
   </div>
 </div>
+
+<div class="main">
+  <div class="topbar">
+    <h2>Dashboard</h2>
+    <input class="search" placeholder="Search meetings...">
+    <div class="profile">
+      <div class="avatar" id="avatar">?</div>
+      <span id="profileName"></span>
+    </div>
+  </div>
+
+  <div class="welcome">
+    <h1 id="welcome"></h1>
+    <p>Manage your meetings, chat with participants and get AI summaries.</p>
+  </div>
+
+  <div class="stats">
+    <div class="stat"><h2>0</h2><p>Total Meetings</p></div>
+    <div class="stat"><h2>0</h2><p>Upcoming</p></div>
+    <div class="stat"><h2 id="participants">1</h2><p>Participants</p></div>
+    <div class="stat"><h2>0</h2><p>AI Summaries</p></div>
+  </div>
+
+  <div class="cols">
+    <div class="panel">
+      <h3>Upcoming Meetings</h3>
+      <div class="meeting">
+        <div><b>No meetings scheduled</b><small>Create your first meeting</small></div>
+        <button class="join" onclick="alert('Meeting have banavsu')">Create</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h3>Recent Activity</h3>
+      <div class="activity">You logged in<small>Just now</small></div>
+      <div class="activity">Dashboard opened<small>Just now</small></div>
+    </div>
+  </div>
+
+  <div class="quick">
+    <button onclick="alert('Meeting have banavsu')">Create Meeting</button>
+    <button onclick="alert('Join Meeting have banavsu')">Join Meeting</button>
+    <button onclick="alert('Schedule Meeting have banavsu')">Schedule</button>
+    <button onclick="location.href='/chats'">Chat</button>
+  </div>
+</div>
+
 <script>
-if(!localStorage.getItem("email")) location.href = "/";
-document.getElementById("welcome").innerText = "Welcome " + (localStorage.getItem("name") || "");
+const name = localStorage.getItem("name") || "";
+const email = localStorage.getItem("email");
+if(!email) location.href = "/";
+document.getElementById("welcome").innerText = "Welcome, " + name;
+document.getElementById("profileName").innerText = name;
+document.getElementById("avatar").innerText = name.charAt(0).toUpperCase();
+fetch("/users?me=" + encodeURIComponent(email))
+  .then(r => r.json())
+  .then(d => document.getElementById("participants").innerText = d.users.length + 1);
 </script></body></html>`));
 
 app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
