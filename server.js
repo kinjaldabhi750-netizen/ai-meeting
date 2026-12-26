@@ -18,7 +18,8 @@ pool.query(`ALTER TABLE app_users
   ADD COLUMN IF NOT EXISTS photo TEXT,
   ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP,
   ADD COLUMN IF NOT EXISTS typing_to TEXT,
-  ADD COLUMN IF NOT EXISTS typing_at TIMESTAMP`
+  ADD COLUMN IF NOT EXISTS typing_at TIMESTAMP,
+  ADD COLUMN IF NOT EXISTS hide_last_seen BOOLEAN DEFAULT FALSE`
 ).catch(e => console.log("Users columns error:", e.message));
 
 pool.query(`CREATE TABLE IF NOT EXISTS messages (
@@ -51,6 +52,31 @@ pool.query(`CREATE TABLE IF NOT EXISTS contacts (
   owner TEXT, contact_email TEXT, saved_name TEXT,
   PRIMARY KEY (owner, contact_email)
 )`).catch(e => console.log("Contacts error:", e.message));
+
+pool.query(`CREATE TABLE IF NOT EXISTS reactions (
+  message_id INT, email TEXT, emoji TEXT,
+  PRIMARY KEY (message_id, email)
+)`).catch(e => console.log("Reactions error:", e.message));
+
+pool.query(`CREATE TABLE IF NOT EXISTS blocks (
+  blocker TEXT, blocked TEXT,
+  PRIMARY KEY (blocker, blocked)
+)`).catch(e => console.log("Blocks error:", e.message));
+
+pool.query(`CREATE TABLE IF NOT EXISTS notes (
+  id SERIAL PRIMARY KEY, email TEXT, text TEXT,
+  created_at TIMESTAMP DEFAULT NOW()
+)`).catch(e => console.log("Notes error:", e.message));
+
+pool.query(`CREATE TABLE IF NOT EXISTS polls (
+  id SERIAL PRIMARY KEY, question TEXT, option1 TEXT, option2 TEXT,
+  created_by TEXT, created_at TIMESTAMP DEFAULT NOW()
+)`).catch(e => console.log("Polls error:", e.message));
+
+pool.query(`CREATE TABLE IF NOT EXISTS poll_votes (
+  poll_id INT, email TEXT, choice INT,
+  PRIMARY KEY (poll_id, email)
+)`).catch(e => console.log("Poll votes error:", e.message));
 
 pool.query(`CREATE TABLE IF NOT EXISTS meetings (
   id SERIAL PRIMARY KEY, title TEXT, date TEXT, time TEXT, host TEXT,
@@ -204,8 +230,19 @@ app.post("/upload-photo", async (req, res) => {
 app.get("/me", async (req, res) => {
   try {
     const u = await findUser(req.query.me);
-    res.json({ ok:true, name:u ? u.name : "", photo:u ? u.photo : null });
+    res.json({ ok:true, name:u ? u.name : "", photo:u ? u.photo : null,
+      hideLastSeen: u ? !!u.hide_last_seen : false });
   } catch (e) { res.json({ ok:false }); }
+});
+
+app.post("/toggle-privacy", async (req, res) => {
+  try {
+    const u = await findUser(req.body.email);
+    const val = !(u && u.hide_last_seen);
+    await pool.query("UPDATE app_users SET hide_last_seen=$1 WHERE email=$2", [val, req.body.email]);
+    res.json({ ok:true, hideLastSeen:val,
+      msg: val ? "Last seen hidden" : "Last seen visible" });
+  } catch (e) { res.json({ ok:false, msg:"Could not change" }); }
 });
 
 app.post("/add-contact", async (req, res) => {
@@ -222,6 +259,91 @@ app.post("/add-contact", async (req, res) => {
     );
     res.json({ ok:true, msg:"Contact saved" });
   } catch (e) { res.json({ ok:false, msg:"Contact could not be saved" }); }
+});
+
+app.post("/toggle-block", async (req, res) => {
+  try {
+    const { me, other } = req.body;
+    const r = await pool.query(
+      "SELECT * FROM blocks WHERE blocker=$1 AND blocked=$2", [me, other]);
+    if (r.rows.length) {
+      await pool.query("DELETE FROM blocks WHERE blocker=$1 AND blocked=$2", [me, other]);
+      return res.json({ ok:true, blocked:false });
+    }
+    await pool.query("INSERT INTO blocks (blocker, blocked) VALUES ($1,$2)", [me, other]);
+    res.json({ ok:true, blocked:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.post("/react", async (req, res) => {
+  try {
+    const { id, email, emoji } = req.body;
+    await pool.query(
+      `INSERT INTO reactions (message_id, email, emoji) VALUES ($1,$2,$3)
+       ON CONFLICT (message_id, email) DO UPDATE SET emoji=$3`,
+      [id, email, emoji]
+    );
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.get("/notes-list", async (req, res) => {
+  try {
+    const r = await pool.query(
+      "SELECT * FROM notes WHERE email=$1 ORDER BY id DESC", [req.query.me]);
+    res.json({ ok:true, notes:r.rows });
+  } catch (e) { res.json({ ok:false, notes:[] }); }
+});
+
+app.post("/add-note", async (req, res) => {
+  try {
+    if (!req.body.text) return res.json({ ok:false });
+    await pool.query("INSERT INTO notes (email, text) VALUES ($1,$2)",
+      [req.body.email, req.body.text]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.post("/delete-note", async (req, res) => {
+  try {
+    await pool.query("DELETE FROM notes WHERE id=$1 AND email=$2",
+      [req.body.id, req.body.email]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.post("/create-poll", async (req, res) => {
+  try {
+    const { question, option1, option2, createdBy } = req.body;
+    if (!question || !option1 || !option2)
+      return res.json({ ok:false, msg:"Fill question and both options" });
+    await pool.query(
+      "INSERT INTO polls (question, option1, option2, created_by) VALUES ($1,$2,$3,$4)",
+      [question, option1, option2, createdBy]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false, msg:"Poll could not be created" }); }
+});
+
+app.get("/polls", async (req, res) => {
+  try {
+    const r = await pool.query(
+      `SELECT p.*,
+        (SELECT COUNT(*) FROM poll_votes WHERE poll_id=p.id AND choice=1) AS votes1,
+        (SELECT COUNT(*) FROM poll_votes WHERE poll_id=p.id AND choice=2) AS votes2,
+        (SELECT choice FROM poll_votes WHERE poll_id=p.id AND email=$1) AS my_choice
+       FROM polls p ORDER BY p.id DESC`, [req.query.me || ""]);
+    res.json({ ok:true, polls:r.rows });
+  } catch (e) { res.json({ ok:false, polls:[] }); }
+});
+
+app.post("/vote", async (req, res) => {
+  try {
+    await pool.query(
+      `INSERT INTO poll_votes (poll_id, email, choice) VALUES ($1,$2,$3)
+       ON CONFLICT (poll_id, email) DO UPDATE SET choice=$3`,
+      [req.body.pollId, req.body.email, req.body.choice]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
 });
 
 app.post("/ping", async (req, res) => {
@@ -250,7 +372,9 @@ app.get("/users", async (req, res) => {
       `SELECT u.name, u.email, u.photo, u.last_seen, u.typing_to, u.typing_at,
         (SELECT saved_name FROM contacts
          WHERE owner=$1 AND contact_email=u.email) AS saved_name,
-        EXTRACT(EPOCH FROM u.last_seen) * 1000 AS last_seen_ms,
+        EXISTS (SELECT 1 FROM blocks WHERE blocker=$1 AND blocked=u.email) AS blocked_by_me,
+        CASE WHEN u.hide_last_seen THEN NULL
+             ELSE EXTRACT(EPOCH FROM u.last_seen) * 1000 END AS last_seen_ms,
         EXTRACT(EPOCH FROM u.typing_at) * 1000 AS typing_ms,
         (SELECT COUNT(*) FROM messages
          WHERE sender=u.email AND receiver=$1 AND seen=FALSE) AS unread_count,
@@ -281,7 +405,10 @@ app.get("/messages", async (req, res) => {
     );
     const r = await pool.query(
       `SELECT id, sender, receiver, text, image, audio, reply_to,
-              file_name, file_data, deleted, created_at, seen FROM messages
+              file_name, file_data, deleted, created_at, seen,
+              (SELECT string_agg(emoji, ' ') FROM reactions
+               WHERE message_id=messages.id) AS reactions
+       FROM messages
        WHERE ((sender=$1 AND receiver=$2) OR (sender=$2 AND receiver=$1))
        AND id > COALESCE(
          (SELECT up_to_id FROM chat_clears WHERE email=$1 AND other=$2), 0)
@@ -296,6 +423,12 @@ app.post("/send-message", async (req, res) => {
     const { sender, receiver, text, image, audio, replyTo, fileName, fileData } = req.body;
     if (!sender || !receiver || (!text && !image && !audio && !fileData))
       return res.json({ ok:false });
+    const b = await pool.query(
+      "SELECT * FROM blocks WHERE blocker=$1 AND blocked=$2", [receiver, sender]);
+    if (b.rows.length) return res.json({ ok:false, blocked:true });
+    const b2 = await pool.query(
+      "SELECT * FROM blocks WHERE blocker=$1 AND blocked=$2", [sender, receiver]);
+    if (b2.rows.length) return res.json({ ok:false, blocked:true });
     await pool.query(
       `INSERT INTO messages (sender, receiver, text, image, audio, reply_to, file_name, file_data)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
@@ -545,7 +678,7 @@ app.get("/dashboard", (req, res) => res.send(`<!DOCTYPE html>
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#f8fafc 40%,#fdf4ff);display:flex}
-.sidebar{width:230px;min-height:100vh;background:linear-gradient(180deg,#312e81,#1e293b 45%,#0f172a);color:#cbd5e1;padding:22px 14px;position:sticky;top:0;height:100vh}
+.sidebar{width:230px;min-height:100vh;background:linear-gradient(180deg,#312e81,#1e293b 45%,#0f172a);color:#cbd5e1;padding:22px 14px;position:sticky;top:0;height:100vh;overflow-y:auto}
 .logo{color:#fff;font-size:20px;font-weight:bold;padding:4px 10px 22px}
 .menu a{display:block;color:#cbd5e1;text-decoration:none;padding:12px 14px;border-radius:10px;margin:4px 0;font-size:15px;cursor:pointer;transition:.2s}
 .menu a:hover{background:rgba(255,255,255,.1);color:#fff;transform:translateX(4px)}
@@ -610,6 +743,8 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
     <a onclick="location.href='/chats'">Chats<span class="badge" id="badge"></span></a>
     <a onclick="location.href='/participants'">Participants</a>
     <a onclick="location.href='/ai-summary'">AI Summary</a>
+    <a onclick="location.href='/ai-chat'">AI Chat</a>
+    <a onclick="location.href='/notes'">Notes</a>
     <a onclick="location.href='/settings'">Settings</a>
     <a onclick="localStorage.clear();location.href='/'">Logout</a>
   </div>
@@ -1063,6 +1198,121 @@ async function load(){
 load();
 </script></body></html>`));
 
+app.get("/ai-chat", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Chat</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:'Segoe UI',Arial;background:#efeae2;display:flex;flex-direction:column;height:100vh}
+.head{background:#075e54;color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center}
+.head button{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+#msgs{flex:1;overflow-y:auto;padding:16px}
+.bubble{max-width:82%;padding:10px 12px;border-radius:10px;margin:6px 0;width:fit-content;font-size:15px;line-height:1.5;white-space:pre-wrap}
+.me{background:#d9fdd3;margin-left:auto}
+.ai{background:#fff}
+.row{display:flex;gap:8px;padding:10px;background:#f0f0f0}
+.row input{flex:1;padding:14px;border:0;border-radius:24px;font-size:16px;outline:none;min-width:0}
+.row button{padding:0 22px;border:0;border-radius:24px;background:#00a884;color:#fff;cursor:pointer}
+</style></head><body>
+<div class="head">
+  <button onclick="location.href='/dashboard'">←</button>
+  <div><div style="font-size:18px">AI Chat</div>
+  <div style="font-size:12px;opacity:.85">Kuch bhi puchho</div></div>
+</div>
+<div id="msgs"></div>
+<div class="row">
+  <input id="text" placeholder="Apna sawal likho..." onkeydown="if(event.key==='Enter')ask()">
+  <button onclick="ask()">Send</button>
+</div>
+<script>
+if(!localStorage.getItem("email")) location.href = "/";
+function add(text, cls){
+  const div = document.createElement("div");
+  div.className = "bubble " + cls;
+  div.innerText = text;
+  document.getElementById("msgs").appendChild(div);
+  document.getElementById("msgs").scrollTop = 999999;
+  return div;
+}
+add("Namaste! Mai tumhara AI dost hu. Kuch bhi puchho, Hindi, Gujarati ya English me.", "ai");
+async function ask(){
+  const input = document.getElementById("text");
+  const q = input.value.trim();
+  if(!q) return;
+  input.value = "";
+  add(q, "me");
+  const wait = add("Soch raha hu...", "ai");
+  try{
+    const r = await fetch("https://text.pollinations.ai/" +
+      encodeURIComponent(q + " (jawab usi bhasha me do jis me sawal hai)"));
+    const t = await r.text();
+    wait.innerText = t || "Jawab nahi mila, phir try karo";
+  }catch(e){
+    wait.innerText = "Internet ki dikkat hai, phir try karo";
+  }
+  document.getElementById("msgs").scrollTop = 999999;
+}
+</script></body></html>`));
+
+app.get("/notes", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Notes</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
+.wrap{width:94%;max-width:640px;margin:26px 0}
+h2{color:#1e293b}
+.back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
+textarea{width:100%;min-height:110px;padding:14px;border:1px solid #e2e8f0;border-radius:12px;font-size:15px;font-family:inherit;box-sizing:border-box}
+.save{width:100%;padding:14px;margin-top:10px;border:0;border-radius:10px;background:linear-gradient(135deg,#22c55e,#4ade80);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.card{background:#fff9c4;border-radius:12px;padding:16px;margin:12px 0;white-space:pre-wrap;color:#334155}
+.card button{float:right;background:#fee2e2;color:#dc2626;border:0;padding:6px 12px;border-radius:8px;cursor:pointer}
+</style></head><body>
+<div class="wrap">
+<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
+<h2>My Notes</h2>
+<textarea id="note" placeholder="Apna note likho..."></textarea>
+<button class="save" onclick="save()">Save Note</button>
+<div id="list">Loading...</div>
+</div>
+<script>
+const me = localStorage.getItem("email");
+if(!me) location.href = "/";
+async function save(){
+  const text = document.getElementById("note").value.trim();
+  if(!text) return;
+  await fetch("/add-note", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ email:me, text })
+  });
+  document.getElementById("note").value = "";
+  load();
+}
+async function load(){
+  const r = await fetch("/notes-list?me=" + encodeURIComponent(me));
+  const d = await r.json();
+  const box = document.getElementById("list");
+  if(!d.notes.length){ box.innerHTML = "<p>No notes yet.</p>"; return; }
+  box.innerHTML = "";
+  d.notes.forEach(n => {
+    const div = document.createElement("div");
+    div.className = "card";
+    const btn = document.createElement("button");
+    btn.innerText = "Delete";
+    btn.onclick = async () => {
+      await fetch("/delete-note", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ id:n.id, email:me })
+      });
+      load();
+    };
+    div.appendChild(btn);
+    div.appendChild(document.createTextNode(n.text));
+    box.appendChild(div);
+  });
+}
+load();
+</script></body></html>`));
+
 app.get("/settings", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Settings</title>
@@ -1092,6 +1342,8 @@ button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;backg
 <label>Email</label>
 <input id="email" disabled>
 <button onclick="saveName()">Save Name</button>
+<h3>Privacy</h3>
+<button id="privacyBtn" onclick="togglePrivacy()">Hide Last Seen</button>
 <h3>Change Password</h3>
 <label>Current Password</label>
 <input id="currentPassword" type="password" placeholder="Enter current password">
@@ -1111,6 +1363,8 @@ fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
     const img = document.getElementById("preview");
     img.src = d.photo; img.style.display = "block";
   }
+  document.getElementById("privacyBtn").innerText =
+    d.hideLastSeen ? "Show Last Seen" : "Hide Last Seen";
 });
 const say = t => document.getElementById("msg").innerText = t;
 async function post(url, data){
@@ -1119,6 +1373,12 @@ async function post(url, data){
     body:JSON.stringify(data)
   });
   return r.json();
+}
+async function togglePrivacy(){
+  const d = await post("/toggle-privacy", { email:me });
+  say(d.msg);
+  document.getElementById("privacyBtn").innerText =
+    d.hideLastSeen ? "Show Last Seen" : "Hide Last Seen";
 }
 function savePhoto(){
   const file = document.getElementById("photo").files[0];
@@ -1166,13 +1426,19 @@ body{margin:0;font-family:Arial;background:#ece5dd}
 .me{background:#dcf8c6;margin-left:auto}
 .who{font-size:12px;font-weight:bold;color:#128c7e}
 .meta{font-size:11px;color:#667781;text-align:right;margin-left:14px}
+.poll{background:#fff;border-radius:10px;padding:14px;margin:8px 0;max-width:60%}
+.poll button{display:block;width:100%;text-align:left;padding:11px;margin-top:8px;border:1px solid #ddd;border-radius:9px;background:#f8fafc;cursor:pointer;font-size:15px}
+.poll button.mine{background:#d9fdd3;border-color:#00a884}
+#pollForm{display:none;background:#fff;padding:14px}
+#pollForm input{width:100%;padding:12px;border:1px solid #ddd;border-radius:9px;margin:5px 0;font-size:15px}
+#pollForm button{width:100%;padding:12px;border:0;border-radius:9px;background:#00a884;color:#fff;cursor:pointer;margin-top:6px}
 .row{display:flex;gap:6px;padding:8px;background:#f0f0f0;align-items:center}
 .row input[type=text]{flex:1;padding:13px 14px;border:0;border-radius:24px;font-size:16px;outline:none;min-width:0}
 .small{height:46px;padding:0 12px;border-radius:24px;background:#fff;border:0;cursor:pointer;flex-shrink:0}
 .send{height:46px;padding:0 16px;border:0;border-radius:24px;background:#25d366;color:#fff;cursor:pointer}
 #emojis{display:none;background:#fff;padding:10px;font-size:24px}
 #emojis span{cursor:pointer;margin:4px}
-@media(max-width:800px){#msgs{padding:14px}.bubble{max-width:82%}}
+@media(max-width:800px){#msgs{padding:14px}.bubble,.poll{max-width:82%}}
 </style></head><body>
 <div id="chat">
   <div class="head">
@@ -1182,10 +1448,17 @@ body{margin:0;font-family:Arial;background:#ece5dd}
   </div>
   <div id="msgs"></div>
   <div id="emojis"></div>
+  <div id="pollForm">
+    <input id="pq" placeholder="Sawal likho, jaise Kal meeting kitne baje?">
+    <input id="p1" placeholder="Pehla jawab, jaise 10 baje">
+    <input id="p2" placeholder="Dusra jawab, jaise 4 baje">
+    <button onclick="createPoll()">Poll Bhejo</button>
+  </div>
   <div class="row">
     <button class="small" onclick="toggleEmoji()">Emoji</button>
     <button class="small" onclick="document.getElementById('photoFile').click()">Photo</button>
     <button class="small" id="micBtn" onclick="toggleVoice()">Mic</button>
+    <button class="small" onclick="togglePoll()">Poll</button>
     <input id="photoFile" type="file" accept="image/*" style="display:none" onchange="sendPhoto()">
     <input id="text" type="text" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
     <button class="send" onclick="sendMsg()">Send</button>
@@ -1205,6 +1478,25 @@ const emojiBox = document.getElementById("emojis");
 });
 function toggleEmoji(){
   emojiBox.style.display = emojiBox.style.display === "block" ? "none" : "block";
+}
+function togglePoll(){
+  const f = document.getElementById("pollForm");
+  f.style.display = f.style.display === "block" ? "none" : "block";
+}
+async function createPoll(){
+  const r = await fetch("/create-poll", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({
+      question:document.getElementById("pq").value.trim(),
+      option1:document.getElementById("p1").value.trim(),
+      option2:document.getElementById("p2").value.trim(),
+      createdBy:myName
+    })
+  });
+  const d = await r.json();
+  if(!d.ok){ alert(d.msg); return; }
+  togglePoll();
+  loadMsgs();
 }
 async function post(data){
   await fetch("/send-group-message", {
@@ -1240,6 +1532,29 @@ async function loadMsgs(){
     const meta = document.createElement("span");
     meta.className = "meta"; meta.innerText = fmt(m.created_at);
     div.appendChild(span); div.appendChild(meta);
+    box.appendChild(div);
+  });
+  const pr = await fetch("/polls?me=" + encodeURIComponent(me));
+  const pd = await pr.json();
+  pd.polls.forEach(p => {
+    const div = document.createElement("div");
+    div.className = "poll";
+    const q = document.createElement("b");
+    q.innerText = "📊 " + p.question;
+    div.appendChild(q);
+    [[1, p.option1, p.votes1], [2, p.option2, p.votes2]].forEach(([choice, label, votes]) => {
+      const btn = document.createElement("button");
+      btn.innerText = label + "  (" + votes + " vote)";
+      if(p.my_choice === choice) btn.className = "mine";
+      btn.onclick = async () => {
+        await fetch("/vote", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ pollId:p.id, email:me, choice })
+        });
+        loadMsgs();
+      };
+      div.appendChild(btn);
+    });
     box.appendChild(div);
   });
   box.scrollTop = box.scrollHeight;
@@ -1279,7 +1594,7 @@ async function toggleVoice(){
   }catch(e){ alert("Please allow microphone permission"); }
 }
 loadMsgs();
-setInterval(loadMsgs, 3000);
+setInterval(loadMsgs, 5000);
 </script></body></html>`));
 
 app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
@@ -1318,8 +1633,9 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
 .timeCol{text-align:right;font-size:12px;color:#667781}
 .timeCol.green{color:#00a884;font-weight:600}
 .unread{background:#25d366;color:#fff;border-radius:50%;min-width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;margin-top:4px;padding:0 5px}
+#toast{display:none;position:fixed;top:14px;left:50%;transform:translateX(-50%);background:#111b21;color:#fff;padding:13px 20px;border-radius:24px;z-index:50;font-size:15px;box-shadow:0 4px 18px rgba(0,0,0,.3)}
 #right{flex:1;display:flex;flex-direction:column;min-width:0;background:#efeae2}
-#placeholder{flex:1;display:flex;align-items:center;justify-content:center;gap:34px;background:#f8f9fa}
+#placeholder{flex:1;display:flex;align-items:center;justify-content:center;gap:34px;background:#f8f9fa;flex-wrap:wrap;padding:20px}
 #placeholder .item{text-align:center;color:#3b4a54;font-size:14px;cursor:pointer}
 #placeholder .circle{width:72px;height:72px;border-radius:50%;background:#f0f2f5;display:flex;align-items:center;justify-content:center;font-size:28px;margin:0 auto 10px}
 #chat{display:none;flex-direction:column;height:100vh}
@@ -1328,10 +1644,12 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
 .back{display:none;background:none;border:0;font-size:22px;cursor:pointer;color:#54656f}
 .headBtn{margin-left:auto;background:none;border:0;color:#54656f;font-size:15px;cursor:pointer;padding:8px}
 .dots{font-size:22px;margin-left:0}
-#menu{display:none;position:absolute;right:10px;top:56px;background:#fff;color:#111;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.25);min-width:200px;z-index:5;overflow:hidden}
+#menu{display:none;position:absolute;right:10px;top:56px;background:#fff;color:#111;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.25);min-width:220px;z-index:5;overflow:hidden}
 #menu div{padding:13px 16px;cursor:pointer;font-size:15px}
 #menu div:hover{background:#f5f5f5}
-#msgs{flex:1;overflow-y:auto;padding:16px 60px}
+#msgSearchBar{display:none;background:#f0f2f5;padding:8px 14px}
+#msgSearchBar input{width:100%;padding:11px 16px;border:0;border-radius:24px;outline:none;font-size:15px;background:#fff}
+#msgs{flex:1;overflow-y:auto;padding:16px 60px;background-size:cover;background-position:center}
 .date{text-align:center;margin:12px 0}
 .date span{background:#fff;color:#54656f;font-size:12px;padding:6px 12px;border-radius:8px;box-shadow:0 1px 1px rgba(0,0,0,.1)}
 .bubble{max-width:60%;padding:7px 9px 5px;border-radius:8px;margin:3px 0;width:fit-content;font-size:15px;cursor:pointer;box-shadow:0 1px 1px rgba(0,0,0,.13)}
@@ -1341,9 +1659,13 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
 .replyIn{background:rgba(0,0,0,.06);border-left:3px solid #25d366;padding:6px 8px;border-radius:6px;font-size:13px;color:#555;margin-bottom:5px}
 .deleted{color:#888;font-style:italic}
 .meta{font-size:11px;color:#667781;float:right;margin:8px 0 0 14px}
-#msgMenu{display:none;position:fixed;background:#fff;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.3);min-width:200px;z-index:9;overflow:hidden}
+.reactions{font-size:15px;margin-top:3px}
+.translated{margin-top:6px;padding-top:6px;border-top:1px solid rgba(0,0,0,.08);color:#075e54;font-size:14px}
+#msgMenu{display:none;position:fixed;background:#fff;border-radius:8px;box-shadow:0 4px 18px rgba(0,0,0,.3);min-width:220px;z-index:9;overflow:hidden}
 #msgMenu div{padding:12px 16px;cursor:pointer;font-size:15px}
 #msgMenu div:hover{background:#f5f5f5}
+#msgMenu .reactRow{display:flex;gap:4px;font-size:23px;padding:10px 14px}
+#msgMenu .reactRow span{cursor:pointer}
 #replyBar{display:none;background:#f0f2f5;padding:6px 14px}
 #replyBar .inner{background:#fff;border-left:4px solid #25d366;border-radius:8px;padding:8px 12px;font-size:13px;color:#555}
 #replyBar button{float:right;border:0;background:none;cursor:pointer;font-size:15px}
@@ -1369,11 +1691,15 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
 }
 </style></head><body>
 
+<div id="toast"></div>
+
 <div class="rail">
   <div class="active" title="Chats">💬</div>
   <div title="Calls" onclick="alert('Calls: open a chat and tap Video Call')">📞</div>
-  <div title="Status" onclick="location.href='/participants'">⭕</div>
+  <div title="Participants" onclick="location.href='/participants'">⭕</div>
   <div title="Group Chat" onclick="location.href='/group-chat'">👥</div>
+  <div title="AI Chat" onclick="location.href='/ai-chat'">✨</div>
+  <div title="Notes" onclick="location.href='/notes'">📝</div>
   <div class="spacer"></div>
   <div title="Settings" onclick="location.href='/settings'">⚙️</div>
   <div class="myPhoto" id="myPhoto" title="Profile" onclick="location.href='/settings'">?</div>
@@ -1401,14 +1727,14 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
     <div class="item" onclick="addContact()">
       <div class="circle">👤</div>Add contact
     </div>
-    <div class="item" onclick="location.href='/participants'">
-      <div class="circle">📄</div>Participants
+    <div class="item" onclick="location.href='/ai-chat'">
+      <div class="circle">✨</div>AI Chat
+    </div>
+    <div class="item" onclick="location.href='/notes'">
+      <div class="circle">📝</div>Notes
     </div>
     <div class="item" onclick="location.href='/group-chat'">
       <div class="circle">✉️</div>Group chat
-    </div>
-    <div class="item" onclick="location.href='/ai-summary'">
-      <div class="circle">✨</div>AI Summary
     </div>
   </div>
 
@@ -1423,11 +1749,18 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
       <button class="headBtn" onclick="videoCall()">Video Call</button>
       <button class="headBtn dots" onclick="toggleMenu(event)">⋮</button>
       <div id="menu">
-        <div onclick="toggleFav()">Add / remove favourite</div>
+        <div onclick="togglePin()">📌 Pin / Unpin chat</div>
+        <div onclick="toggleFav()">⭐ Add / remove favourite</div>
+        <div onclick="toggleMsgSearch()">🔍 Search messages</div>
+        <div onclick="document.getElementById('bgFile').click()">🖼️ Chat background photo</div>
+        <div onclick="removeBg()">Remove background</div>
+        <div id="blockItem" onclick="toggleBlock()">🚫 Block</div>
         <div onclick="clearChat()">Clear chat</div>
-        <div onclick="videoCall()">Video call</div>
         <div onclick="back()">Close chat</div>
       </div>
+    </div>
+    <div id="msgSearchBar">
+      <input id="msgSearch" placeholder="Chat me message dhundho..." oninput="renderMsgs()">
     </div>
     <div id="msgs"></div>
     <div id="msgMenu"></div>
@@ -1469,6 +1802,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
       </div>
       <input id="photoFile" type="file" accept="image/*" style="display:none" onchange="sendPhoto()">
       <input id="docFile" type="file" style="display:none" onchange="sendFile()">
+      <input id="bgFile" type="file" accept="image/*" style="display:none" onchange="setBg()">
       <button class="round" id="micBtn" onclick="micOrSend()">🎤</button>
     </div>
   </div>
@@ -1478,6 +1812,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
 let other = null, timer = null, replyTo = null, filter = "all";
+let allMsgs = [], prevUnread = null, otherBlocked = false;
 const fmt = t => t ? new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "";
 function ping(typingTo){
   fetch("/ping", { method:"POST", headers:{"Content-Type":"application/json"},
@@ -1490,6 +1825,23 @@ fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
   box.innerHTML = d.photo ? "<img src='" + d.photo + "'>" :
     (localStorage.getItem("name") || "?").charAt(0).toUpperCase();
 });
+function beep(){
+  try{
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.connect(g); g.connect(ctx.destination);
+    o.frequency.value = 880;
+    g.gain.setValueAtTime(0.15, ctx.currentTime);
+    o.start();
+    o.stop(ctx.currentTime + 0.25);
+  }catch(e){}
+}
+function showToast(text){
+  const t = document.getElementById("toast");
+  t.innerText = text;
+  t.style.display = "block";
+  setTimeout(() => t.style.display = "none", 3500);
+}
 function addContact(){
   document.getElementById("cName").value = "";
   document.getElementById("cEmail").value = "";
@@ -1532,6 +1884,56 @@ function toggleFav(){
   localStorage.setItem("favs", JSON.stringify(list));
   loadUsers();
 }
+function pins(){ return JSON.parse(localStorage.getItem("pins") || "[]"); }
+function togglePin(){
+  let list = pins();
+  list = list.includes(other) ? list.filter(x => x !== other) : [...list, other];
+  localStorage.setItem("pins", JSON.stringify(list));
+  loadUsers();
+}
+async function toggleBlock(){
+  const r = await fetch("/toggle-block", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ me, other })
+  });
+  const d = await r.json();
+  otherBlocked = d.blocked;
+  document.getElementById("blockItem").innerText =
+    otherBlocked ? "✅ Unblock" : "🚫 Block";
+  showToast(otherBlocked ? "Blocked" : "Unblocked");
+  loadUsers();
+}
+function toggleMsgSearch(){
+  const bar = document.getElementById("msgSearchBar");
+  const show = bar.style.display !== "block";
+  bar.style.display = show ? "block" : "none";
+  if(!show){
+    document.getElementById("msgSearch").value = "";
+    renderMsgs();
+  } else {
+    document.getElementById("msgSearch").focus();
+  }
+}
+function applyBg(){
+  const bg = localStorage.getItem("chatBg");
+  document.getElementById("msgs").style.backgroundImage =
+    bg ? "url(" + bg + ")" : "";
+}
+function setBg(){
+  const file = document.getElementById("bgFile").files[0];
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    localStorage.setItem("chatBg", reader.result);
+    applyBg();
+  };
+  reader.readAsDataURL(file);
+}
+function removeBg(){
+  localStorage.removeItem("chatBg");
+  applyBg();
+}
+applyBg();
 
 const emojiBox = document.getElementById("emojis");
 "😀 😂 😍 👍 🙏 ❤️ 🔥 🎉 😢 😮 👏 💯 😊 🤣 😘 😎 🤔 😴".split(" ").forEach(e => {
@@ -1584,11 +1986,20 @@ async function clearChat(){
 async function loadUsers(){
   const r = await fetch("/users?me=" + encodeURIComponent(me));
   const d = await r.json();
+  const totalUnread = d.users.reduce((a, u) => a + (Number(u.unread_count) || 0), 0);
+  if(prevUnread !== null && totalUnread > prevUnread){
+    const sender = d.users.find(u => Number(u.unread_count) > 0 && u.email !== other);
+    beep();
+    showToast("💬 Naya message" + (sender ? ": " + (sender.saved_name || sender.name) : ""));
+  }
+  prevUnread = totalUnread;
   const q = document.getElementById("searchUser").value.toLowerCase();
   const box = document.getElementById("list");
   let users = d.users.filter(u => (u.saved_name || u.name).toLowerCase().includes(q));
   if(filter === "unread") users = users.filter(u => Number(u.unread_count) > 0);
   if(filter === "fav") users = users.filter(u => favs().includes(u.email));
+  users.sort((a, b) =>
+    (pins().includes(b.email) ? 1 : 0) - (pins().includes(a.email) ? 1 : 0));
   if(!users.length){
     box.innerHTML = "<p style='padding:16px;color:#667781'>No chats found.</p>";
     return;
@@ -1605,7 +2016,9 @@ async function loadUsers(){
       "<div class='info'><div class='name'></div><div class='last'>" + tick + "<span class='lastText'></span></div></div>" +
       "<div class='timeCol" + (unread ? " green" : "") + "'>" + fmt(u.last_time) +
       (unread ? "<br><span class='unread'>" + unread + "</span>" : "") + "</div>";
-    div.querySelector(".name").innerText = u.saved_name || u.name;
+    div.querySelector(".name").innerText =
+      (pins().includes(u.email) ? "📌 " : "") +
+      (u.saved_name || u.name) + (u.blocked_by_me ? " 🚫" : "");
     div.querySelector(".lastText").innerText = u.last_text || "Tap to chat";
     div.onclick = () => openChat(u);
     box.appendChild(div);
@@ -1613,6 +2026,9 @@ async function loadUsers(){
 }
 function openChat(u){
   other = u.email;
+  otherBlocked = !!u.blocked_by_me;
+  document.getElementById("blockItem").innerText =
+    otherBlocked ? "✅ Unblock" : "🚫 Block";
   document.body.classList.add("chatOpen");
   document.getElementById("placeholder").style.display = "none";
   document.getElementById("chat").style.display = "flex";
@@ -1659,10 +2075,40 @@ function dayLabel(t){
   if(d.toDateString() === yest.toDateString()) return "Yesterday";
   return d.toLocaleDateString();
 }
-function showMsgMenu(e, m){
+async function translateMsg(m, lang, bubble){
+  try{
+    const r = await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
+      lang + "&dt=t&q=" + encodeURIComponent(m.text));
+    const d = await r.json();
+    const text = d[0].map(x => x[0]).join("");
+    let box = bubble.querySelector(".translated");
+    if(!box){
+      box = document.createElement("div");
+      box.className = "translated";
+      bubble.appendChild(box);
+    }
+    box.innerText = "🌐 " + text;
+  }catch(e){ showToast("Translate nahi hua"); }
+}
+function showMsgMenu(e, m, bubble){
   e.stopPropagation();
   const menu = document.getElementById("msgMenu");
   menu.innerHTML = "";
+  const row = document.createElement("div");
+  row.className = "reactRow";
+  "❤️ 😂 👍 😮 😢 🙏".split(" ").forEach(emoji => {
+    const s = document.createElement("span");
+    s.innerText = emoji;
+    s.onclick = async () => {
+      await fetch("/react", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ id:m.id, email:me, emoji })
+      });
+      loadMsgs();
+    };
+    row.appendChild(s);
+  });
+  menu.appendChild(row);
   const reply = document.createElement("div");
   reply.innerText = "Reply";
   reply.onclick = () => {
@@ -1672,6 +2118,15 @@ function showMsgMenu(e, m){
     document.getElementById("text").focus();
   };
   menu.appendChild(reply);
+  if(m.text && !m.deleted){
+    [["🌐 Hindi me samjho", "hi"], ["🌐 English me samjho", "en"],
+     ["🌐 Gujarati me samjho", "gu"]].forEach(([label, lang]) => {
+      const item = document.createElement("div");
+      item.innerText = label;
+      item.onclick = () => translateMsg(m, lang, bubble);
+      menu.appendChild(item);
+    });
+  }
   if(m.sender === me && !m.deleted){
     const del = document.createElement("div");
     del.innerText = "Delete for everyone";
@@ -1685,75 +2140,90 @@ function showMsgMenu(e, m){
     menu.appendChild(del);
   }
   menu.style.display = "block";
-  menu.style.left = Math.min(e.clientX, innerWidth - 220) + "px";
-  menu.style.top = Math.min(e.clientY, innerHeight - 130) + "px";
+  menu.style.left = Math.min(e.clientX, innerWidth - 240) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - 320) + "px";
 }
 async function loadMsgs(){
   loadStatus();
   const r = await fetch("/messages?me=" + encodeURIComponent(me) + "&other=" + encodeURIComponent(other));
   const d = await r.json();
+  allMsgs = d.messages;
+  renderMsgs();
+}
+function renderMsgs(){
+  const q = document.getElementById("msgSearch").value.toLowerCase();
   const box = document.getElementById("msgs");
   box.innerHTML = "";
   let lastDay = "";
-  d.messages.forEach(m => {
-    const day = dayLabel(m.created_at);
-    if(day !== lastDay){
-      lastDay = day;
-      const dd = document.createElement("div");
-      dd.className = "date";
-      dd.innerHTML = "<span>" + day + "</span>";
-      box.appendChild(dd);
-    }
-    const div = document.createElement("div");
-    div.className = "bubble " + (m.sender === me ? "me" : "other");
-    div.onclick = e => showMsgMenu(e, m);
-    if(m.reply_to && !m.deleted){
-      const rp = document.createElement("div");
-      rp.className = "replyIn";
-      rp.innerText = m.reply_to;
-      div.appendChild(rp);
-    }
-    if(m.image){
-      const img = document.createElement("img");
-      img.src = m.image;
-      div.appendChild(img);
-    }
-    if(m.audio){
-      const a = document.createElement("audio");
-      a.controls = true; a.src = m.audio;
-      div.appendChild(a);
-    }
-    if(m.file_data){
-      const a = document.createElement("a");
-      a.href = m.file_data;
-      a.download = m.file_name || "file";
-      a.innerText = "Download: " + (m.file_name || "file");
-      div.appendChild(a);
-    }
-    const span = document.createElement("span");
-    if(m.deleted){
-      span.className = "deleted";
-      span.innerText = m.sender === me ? "🚫 You deleted this message" : "🚫 This message was deleted";
-    } else {
-      span.innerText = m.text || "";
-    }
-    const meta = document.createElement("span");
-    meta.className = "meta";
-    meta.innerHTML = fmt(m.created_at) +
-      (m.sender === me && !m.deleted
-        ? (m.seen ? " <span class='tick'>✓✓</span>" : " ✓✓")
-        : "");
-    div.appendChild(span);
-    div.appendChild(meta);
-    box.appendChild(div);
-  });
+  allMsgs
+    .filter(m => !q || (m.text || "").toLowerCase().includes(q))
+    .forEach(m => {
+      const day = dayLabel(m.created_at);
+      if(day !== lastDay){
+        lastDay = day;
+        const dd = document.createElement("div");
+        dd.className = "date";
+        dd.innerHTML = "<span>" + day + "</span>";
+        box.appendChild(dd);
+      }
+      const div = document.createElement("div");
+      div.className = "bubble " + (m.sender === me ? "me" : "other");
+      div.onclick = e => showMsgMenu(e, m, div);
+      if(m.reply_to && !m.deleted){
+        const rp = document.createElement("div");
+        rp.className = "replyIn";
+        rp.innerText = m.reply_to;
+        div.appendChild(rp);
+      }
+      if(m.image){
+        const img = document.createElement("img");
+        img.src = m.image;
+        div.appendChild(img);
+      }
+      if(m.audio){
+        const a = document.createElement("audio");
+        a.controls = true; a.src = m.audio;
+        div.appendChild(a);
+      }
+      if(m.file_data){
+        const a = document.createElement("a");
+        a.href = m.file_data;
+        a.download = m.file_name || "file";
+        a.innerText = "Download: " + (m.file_name || "file");
+        div.appendChild(a);
+      }
+      const span = document.createElement("span");
+      if(m.deleted){
+        span.className = "deleted";
+        span.innerText = m.sender === me ? "🚫 You deleted this message" : "🚫 This message was deleted";
+      } else {
+        span.innerText = m.text || "";
+      }
+      const meta = document.createElement("span");
+      meta.className = "meta";
+      meta.innerHTML = fmt(m.created_at) +
+        (m.sender === me && !m.deleted
+          ? (m.seen ? " <span class='tick'>✓✓</span>" : " ✓✓")
+          : "");
+      div.appendChild(span);
+      div.appendChild(meta);
+      if(m.reactions){
+        const react = document.createElement("div");
+        react.className = "reactions";
+        react.innerText = m.reactions;
+        div.appendChild(react);
+      }
+      box.appendChild(div);
+    });
   box.scrollTop = box.scrollHeight;
 }
 async function post(data){
-  await fetch("/send-message", {
+  const r = await fetch("/send-message", {
     method:"POST", headers:{"Content-Type":"application/json"},
     body:JSON.stringify({ sender:me, receiver:other, replyTo, ...data })
   });
+  const d = await r.json();
+  if(d.blocked) showToast("🚫 Block hai, message nahi jayega");
   cancelReply();
   loadMsgs();
   loadUsers();
