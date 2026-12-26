@@ -63,11 +63,6 @@ pool.query(`CREATE TABLE IF NOT EXISTS blocks (
   PRIMARY KEY (blocker, blocked)
 )`).catch(e => console.log("Blocks error:", e.message));
 
-pool.query(`CREATE TABLE IF NOT EXISTS notes (
-  id SERIAL PRIMARY KEY, email TEXT, text TEXT,
-  created_at TIMESTAMP DEFAULT NOW()
-)`).catch(e => console.log("Notes error:", e.message));
-
 pool.query(`CREATE TABLE IF NOT EXISTS polls (
   id SERIAL PRIMARY KEY, question TEXT, option1 TEXT, option2 TEXT,
   created_by TEXT, created_at TIMESTAMP DEFAULT NOW()
@@ -283,31 +278,6 @@ app.post("/react", async (req, res) => {
        ON CONFLICT (message_id, email) DO UPDATE SET emoji=$3`,
       [id, email, emoji]
     );
-    res.json({ ok:true });
-  } catch (e) { res.json({ ok:false }); }
-});
-
-app.get("/notes-list", async (req, res) => {
-  try {
-    const r = await pool.query(
-      "SELECT * FROM notes WHERE email=$1 ORDER BY id DESC", [req.query.me]);
-    res.json({ ok:true, notes:r.rows });
-  } catch (e) { res.json({ ok:false, notes:[] }); }
-});
-
-app.post("/add-note", async (req, res) => {
-  try {
-    if (!req.body.text) return res.json({ ok:false });
-    await pool.query("INSERT INTO notes (email, text) VALUES ($1,$2)",
-      [req.body.email, req.body.text]);
-    res.json({ ok:true });
-  } catch (e) { res.json({ ok:false }); }
-});
-
-app.post("/delete-note", async (req, res) => {
-  try {
-    await pool.query("DELETE FROM notes WHERE id=$1 AND email=$2",
-      [req.body.id, req.body.email]);
     res.json({ ok:true });
   } catch (e) { res.json({ ok:false }); }
 });
@@ -743,8 +713,6 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
     <a onclick="location.href='/chats'">Chats<span class="badge" id="badge"></span></a>
     <a onclick="location.href='/participants'">Participants</a>
     <a onclick="location.href='/ai-summary'">AI Summary</a>
-    <a onclick="location.href='/ai-chat'">AI Chat</a>
-    <a onclick="location.href='/notes'">Notes</a>
     <a onclick="location.href='/settings'">Settings</a>
     <a onclick="localStorage.clear();location.href='/'">Logout</a>
   </div>
@@ -1198,121 +1166,6 @@ async function load(){
 load();
 </script></body></html>`));
 
-app.get("/ai-chat", (req, res) => res.send(`<!DOCTYPE html>
-<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AI Chat</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;font-family:'Segoe UI',Arial;background:#efeae2;display:flex;flex-direction:column;height:100vh}
-.head{background:#075e54;color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center}
-.head button{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
-#msgs{flex:1;overflow-y:auto;padding:16px}
-.bubble{max-width:82%;padding:10px 12px;border-radius:10px;margin:6px 0;width:fit-content;font-size:15px;line-height:1.5;white-space:pre-wrap}
-.me{background:#d9fdd3;margin-left:auto}
-.ai{background:#fff}
-.row{display:flex;gap:8px;padding:10px;background:#f0f0f0}
-.row input{flex:1;padding:14px;border:0;border-radius:24px;font-size:16px;outline:none;min-width:0}
-.row button{padding:0 22px;border:0;border-radius:24px;background:#00a884;color:#fff;cursor:pointer}
-</style></head><body>
-<div class="head">
-  <button onclick="location.href='/dashboard'">←</button>
-  <div><div style="font-size:18px">AI Chat</div>
-  <div style="font-size:12px;opacity:.85">Kuch bhi puchho</div></div>
-</div>
-<div id="msgs"></div>
-<div class="row">
-  <input id="text" placeholder="Apna sawal likho..." onkeydown="if(event.key==='Enter')ask()">
-  <button onclick="ask()">Send</button>
-</div>
-<script>
-if(!localStorage.getItem("email")) location.href = "/";
-function add(text, cls){
-  const div = document.createElement("div");
-  div.className = "bubble " + cls;
-  div.innerText = text;
-  document.getElementById("msgs").appendChild(div);
-  document.getElementById("msgs").scrollTop = 999999;
-  return div;
-}
-add("Namaste! Mai tumhara AI dost hu. Kuch bhi puchho, Hindi, Gujarati ya English me.", "ai");
-async function ask(){
-  const input = document.getElementById("text");
-  const q = input.value.trim();
-  if(!q) return;
-  input.value = "";
-  add(q, "me");
-  const wait = add("Soch raha hu...", "ai");
-  try{
-    const r = await fetch("https://text.pollinations.ai/" +
-      encodeURIComponent(q + " (jawab usi bhasha me do jis me sawal hai)"));
-    const t = await r.text();
-    wait.innerText = t || "Jawab nahi mila, phir try karo";
-  }catch(e){
-    wait.innerText = "Internet ki dikkat hai, phir try karo";
-  }
-  document.getElementById("msgs").scrollTop = 999999;
-}
-</script></body></html>`));
-
-app.get("/notes", (req, res) => res.send(`<!DOCTYPE html>
-<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Notes</title>
-<style>
-body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
-.wrap{width:94%;max-width:640px;margin:26px 0}
-h2{color:#1e293b}
-.back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
-textarea{width:100%;min-height:110px;padding:14px;border:1px solid #e2e8f0;border-radius:12px;font-size:15px;font-family:inherit;box-sizing:border-box}
-.save{width:100%;padding:14px;margin-top:10px;border:0;border-radius:10px;background:linear-gradient(135deg,#22c55e,#4ade80);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
-.card{background:#fff9c4;border-radius:12px;padding:16px;margin:12px 0;white-space:pre-wrap;color:#334155}
-.card button{float:right;background:#fee2e2;color:#dc2626;border:0;padding:6px 12px;border-radius:8px;cursor:pointer}
-</style></head><body>
-<div class="wrap">
-<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
-<h2>My Notes</h2>
-<textarea id="note" placeholder="Apna note likho..."></textarea>
-<button class="save" onclick="save()">Save Note</button>
-<div id="list">Loading...</div>
-</div>
-<script>
-const me = localStorage.getItem("email");
-if(!me) location.href = "/";
-async function save(){
-  const text = document.getElementById("note").value.trim();
-  if(!text) return;
-  await fetch("/add-note", {
-    method:"POST", headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({ email:me, text })
-  });
-  document.getElementById("note").value = "";
-  load();
-}
-async function load(){
-  const r = await fetch("/notes-list?me=" + encodeURIComponent(me));
-  const d = await r.json();
-  const box = document.getElementById("list");
-  if(!d.notes.length){ box.innerHTML = "<p>No notes yet.</p>"; return; }
-  box.innerHTML = "";
-  d.notes.forEach(n => {
-    const div = document.createElement("div");
-    div.className = "card";
-    const btn = document.createElement("button");
-    btn.innerText = "Delete";
-    btn.onclick = async () => {
-      await fetch("/delete-note", {
-        method:"POST", headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({ id:n.id, email:me })
-      });
-      load();
-    };
-    div.appendChild(btn);
-    div.appendChild(document.createTextNode(n.text));
-    box.appendChild(div);
-  });
-}
-load();
-</script></body></html>`));
-
 app.get("/settings", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Settings</title>
@@ -1698,8 +1551,6 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
   <div title="Calls" onclick="alert('Calls: open a chat and tap Video Call')">📞</div>
   <div title="Participants" onclick="location.href='/participants'">⭕</div>
   <div title="Group Chat" onclick="location.href='/group-chat'">👥</div>
-  <div title="AI Chat" onclick="location.href='/ai-chat'">✨</div>
-  <div title="Notes" onclick="location.href='/notes'">📝</div>
   <div class="spacer"></div>
   <div title="Settings" onclick="location.href='/settings'">⚙️</div>
   <div class="myPhoto" id="myPhoto" title="Profile" onclick="location.href='/settings'">?</div>
@@ -1727,14 +1578,14 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
     <div class="item" onclick="addContact()">
       <div class="circle">👤</div>Add contact
     </div>
-    <div class="item" onclick="location.href='/ai-chat'">
-      <div class="circle">✨</div>AI Chat
-    </div>
-    <div class="item" onclick="location.href='/notes'">
-      <div class="circle">📝</div>Notes
+    <div class="item" onclick="location.href='/participants'">
+      <div class="circle">📄</div>Participants
     </div>
     <div class="item" onclick="location.href='/group-chat'">
       <div class="circle">✉️</div>Group chat
+    </div>
+    <div class="item" onclick="location.href='/ai-summary'">
+      <div class="circle">✨</div>AI Summary
     </div>
   </div>
 
