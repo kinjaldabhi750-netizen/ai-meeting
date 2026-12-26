@@ -47,6 +47,11 @@ pool.query(`CREATE TABLE IF NOT EXISTS chat_clears (
   PRIMARY KEY (email, other)
 )`).catch(e => console.log("Chat clears error:", e.message));
 
+pool.query(`CREATE TABLE IF NOT EXISTS contacts (
+  owner TEXT, contact_email TEXT, saved_name TEXT,
+  PRIMARY KEY (owner, contact_email)
+)`).catch(e => console.log("Contacts error:", e.message));
+
 pool.query(`CREATE TABLE IF NOT EXISTS meetings (
   id SERIAL PRIMARY KEY, title TEXT, date TEXT, time TEXT, host TEXT,
   created_at TIMESTAMP DEFAULT NOW()
@@ -203,6 +208,22 @@ app.get("/me", async (req, res) => {
   } catch (e) { res.json({ ok:false }); }
 });
 
+app.post("/add-contact", async (req, res) => {
+  try {
+    const { owner, email, savedName } = req.body;
+    if (!email || !savedName) return res.json({ ok:false, msg:"Please enter name and email" });
+    if (email === owner) return res.json({ ok:false, msg:"You cannot add yourself" });
+    const u = await findUser(email);
+    if (!u) return res.json({ ok:false, msg:"No account found with this email. Ask them to create an account first." });
+    await pool.query(
+      `INSERT INTO contacts (owner, contact_email, saved_name) VALUES ($1,$2,$3)
+       ON CONFLICT (owner, contact_email) DO UPDATE SET saved_name=$3`,
+      [owner, email, savedName]
+    );
+    res.json({ ok:true, msg:"Contact saved" });
+  } catch (e) { res.json({ ok:false, msg:"Contact could not be saved" }); }
+});
+
 app.post("/ping", async (req, res) => {
   try {
     await pool.query(
@@ -227,6 +248,8 @@ app.get("/users", async (req, res) => {
     const me = req.query.me || "";
     const r = await pool.query(
       `SELECT u.name, u.email, u.photo, u.last_seen, u.typing_to, u.typing_at,
+        (SELECT saved_name FROM contacts
+         WHERE owner=$1 AND contact_email=u.email) AS saved_name,
         EXTRACT(EPOCH FROM u.last_seen) * 1000 AS last_seen_ms,
         EXTRACT(EPOCH FROM u.typing_at) * 1000 AS typing_ms,
         (SELECT COUNT(*) FROM messages
@@ -956,11 +979,11 @@ fetch("/users?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
     const div = document.createElement("div");
     div.className = "card";
     div.innerHTML = "<div class='avatar'>" +
-      (u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase()) +
+      (u.photo ? "<img src='" + u.photo + "'>" : (u.saved_name || u.name).charAt(0).toUpperCase()) +
       "</div><div><b></b><small>" + u.email + "</small><small><span class='dot" +
       (online(u) ? " on" : "") + "'></span> " + (online(u) ? "Online" : "Offline") +
       "</small></div><button class='chat'>Chat</button>";
-    div.querySelector("b").innerText = u.name;
+    div.querySelector("b").innerText = u.saved_name || u.name;
     div.querySelector("button").onclick = () => location.href = "/chats";
     box.appendChild(div);
   });
@@ -1360,7 +1383,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
   <div class="head">
     <h2>Chats</h2>
     <button class="dots" onclick="location.href='/dashboard'">⋮</button>
-    <button class="newChat" onclick="document.getElementById('searchUser').focus()">+</button>
+    <button class="newChat" onclick="addContact()">+</button>
   </div>
   <div class="searchBar">
     <input id="searchUser" placeholder="Search or start a new chat" oninput="loadUsers()">
@@ -1375,11 +1398,11 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
 
 <div id="right">
   <div id="placeholder">
-    <div class="item" onclick="document.getElementById('searchUser').focus()">
-      <div class="circle">📄</div>Send document
+    <div class="item" onclick="addContact()">
+      <div class="circle">👤</div>Add contact
     </div>
     <div class="item" onclick="location.href='/participants'">
-      <div class="circle">👤</div>Add contact
+      <div class="circle">📄</div>Participants
     </div>
     <div class="item" onclick="location.href='/group-chat'">
       <div class="circle">✉️</div>Group chat
@@ -1451,6 +1474,19 @@ fetch("/me?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
   box.innerHTML = d.photo ? "<img src='" + d.photo + "'>" :
     (localStorage.getItem("name") || "?").charAt(0).toUpperCase();
 });
+async function addContact(){
+  const savedName = prompt("Contact ka naam likho, jaise BHAI ya Rahul");
+  if(!savedName) return;
+  const email = prompt("Uska email likho, jis email se usne account banaya hai");
+  if(!email) return;
+  const r = await fetch("/add-contact", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ owner:me, email:email.trim(), savedName:savedName.trim() })
+  });
+  const d = await r.json();
+  alert(d.msg);
+  loadUsers();
+}
 function setFilter(f){
   filter = f;
   document.getElementById("chipAll").classList.toggle("active", f === "all");
@@ -1519,7 +1555,7 @@ async function loadUsers(){
   const d = await r.json();
   const q = document.getElementById("searchUser").value.toLowerCase();
   const box = document.getElementById("list");
-  let users = d.users.filter(u => u.name.toLowerCase().includes(q));
+  let users = d.users.filter(u => (u.saved_name || u.name).toLowerCase().includes(q));
   if(filter === "unread") users = users.filter(u => Number(u.unread_count) > 0);
   if(filter === "fav") users = users.filter(u => favs().includes(u.email));
   if(!users.length){
@@ -1534,11 +1570,11 @@ async function loadUsers(){
     const tick = u.last_sender === me
       ? (u.last_seen_flag ? "<span class='tick'>✓✓</span> " : "✓✓ ") : "";
     div.innerHTML =
-      "<div class='avatar'>" + (u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase()) + "</div>" +
+      "<div class='avatar'>" + (u.photo ? "<img src='" + u.photo + "'>" : (u.saved_name || u.name).charAt(0).toUpperCase()) + "</div>" +
       "<div class='info'><div class='name'></div><div class='last'>" + tick + "<span class='lastText'></span></div></div>" +
       "<div class='timeCol" + (unread ? " green" : "") + "'>" + fmt(u.last_time) +
       (unread ? "<br><span class='unread'>" + unread + "</span>" : "") + "</div>";
-    div.querySelector(".name").innerText = u.name;
+    div.querySelector(".name").innerText = u.saved_name || u.name;
     div.querySelector(".lastText").innerText = u.last_text || "Tap to chat";
     div.onclick = () => openChat(u);
     box.appendChild(div);
@@ -1549,9 +1585,9 @@ function openChat(u){
   document.body.classList.add("chatOpen");
   document.getElementById("placeholder").style.display = "none";
   document.getElementById("chat").style.display = "flex";
-  document.getElementById("chatName").innerText = u.name;
+  document.getElementById("chatName").innerText = u.saved_name || u.name;
   document.getElementById("chatAvatar").innerHTML =
-    u.photo ? "<img src='" + u.photo + "'>" : u.name.charAt(0).toUpperCase();
+    u.photo ? "<img src='" + u.photo + "'>" : (u.saved_name || u.name).charAt(0).toUpperCase();
   loadMsgs();
   loadUsers();
   clearInterval(timer);
