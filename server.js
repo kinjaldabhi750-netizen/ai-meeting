@@ -1,4 +1,4 @@
-
+Ye lo pura code, sab English me kar diya hai. Pehli line se copy karna, `const express` wali line chhutni nahi chahiye:
 const express=require("express");
 const crypto=require("crypto");
 const {Pool}=require("pg");
@@ -442,7 +442,7 @@ app.get("/all-meetings",(req,res)=>res.send(HEAD("All Meetings")+`
 <button class="chip" id="chip-all" onclick="setF('all')">All</button>
 <button class="chip" id="chip-pending" onclick="setF('pending')">Pending</button>
 <button class="chip" id="chip-completed" onclick="setF('completed')">Completed</button>
-<button class="chip" id="chip-today" onclick="setF('today')">Aaj ni</button></div>
+<button class="chip" id="chip-today" onclick="setF('today')">Today</button></div>
 <div id="list">Loading...</div></div>
 <script>
 if(!localStorage.getItem("email"))location.href="/";
@@ -454,13 +454,13 @@ function render(){
 document.getElementById("chip-"+f).classList.toggle("active",f===filter);});
 document.getElementById("heading").innerText=
 filter==="pending"?"Pending Meetings":filter==="completed"?"Completed Meetings":
-filter==="today"?"Aaj ni Meetings":"All Meetings";
+filter==="today"?"Today's Meetings":"All Meetings";
 var list=all;
 if(filter==="pending")list=list.filter(function(m){return !isDone(m);});
 if(filter==="completed")list=list.filter(isDone).reverse();
 if(filter==="today")list=list.filter(isToday);
 var box=document.getElementById("list");
-if(!list.length){box.innerHTML="<p>Ahi koi meeting nathi.</p>";return;}
+if(!list.length){box.innerHTML="<p>No meetings here.</p>";return;}
 box.innerHTML="";
 list.forEach(function(m){var d=document.createElement("div");d.className="card";
 d.innerHTML="<div style='flex:1'><b></b>"+badge(m)+"<small>"+m.date+" at "+m.time+"</small><small class='x'></small></div>"+
@@ -515,7 +515,7 @@ app.get("/join",(req,res)=>res.send(HEAD("Join Meeting")+`
 <style>body{background:#0f172a}.head{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;color:#fff;gap:10px}
 .head button{background:#dc2626;color:#fff;border:0;padding:10px 20px;border-radius:9px;cursor:pointer;font-weight:600}
 #aiStatus{font-size:13px;color:#a5b4fc}iframe{width:100%;height:calc(100vh - 58px);border:0;display:block}</style>
-<div class="head"><div><b id="title">Meeting</b><div id="aiStatus">AI sambhalse, summary automatic banse</div></div>
+<div class="head"><div><b id="title">Meeting</b><div id="aiStatus">AI is listening, summary will be made automatically</div></div>
 <button id="leaveBtn" onclick="leave()">Leave Meeting</button></div>
 <iframe id="video" allow="camera; microphone; fullscreen; display-capture; autoplay"></iframe>
 <script>
@@ -526,18 +526,18 @@ document.getElementById("video").src="https://meet.jit.si/AIMeetingAssistantRoom
 "#userInfo.displayName=%22"+encodeURIComponent(localStorage.getItem("name")||"Guest")+"%22";
 var transcript="",leaving=false,rec=null;
 var SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-if(SR){rec=new SR();rec.lang="gu-IN";rec.continuous=true;
+if(SR){rec=new SR();rec.lang="en-IN";rec.continuous=true;
 rec.onresult=function(e){for(var i=e.resultIndex;i<e.results.length;i++)
 if(e.results[i].isFinal)transcript+=e.results[i][0].transcript+". ";
-document.getElementById("aiStatus").innerText="AI sambhali rahyu che... "+transcript.length+" akshar";};
+document.getElementById("aiStatus").innerText="AI is listening... "+transcript.length+" characters";};
 rec.onend=function(){if(!leaving)try{rec.start();}catch(e){}};
 rec.onerror=function(){};try{rec.start();}catch(e){}}
-else document.getElementById("aiStatus").innerText="Chrome vapro, AI summary mate";
+else document.getElementById("aiStatus").innerText="Use Chrome for AI summary";
 async function leave(){leaving=true;if(rec)try{rec.stop();}catch(e){}
-var b=document.getElementById("leaveBtn");b.innerText="Summary banavi rahyu che...";b.disabled=true;
+var b=document.getElementById("leaveBtn");b.innerText="Making summary...";b.disabled=true;
 var notes=transcript.trim();
-if(notes.length<30)notes="Meeting "+mt+" puri thai. Aa meeting ma "+
-(localStorage.getItem("name")||"participant")+" hajir hata. Meeting ma kai khaas bolvanu nondhayu nahi.";
+if(notes.length<30)notes="The meeting "+mt+" has ended. "+
+(localStorage.getItem("name")||"A participant")+" attended this meeting. No speech was recorded in this meeting.";
 try{await fetch("/summarize",{method:"POST",headers:{"Content-Type":"application/json"},
 body:JSON.stringify({email:me,title:mt,notes:notes})});}catch(e){}
 location.href="/ai-summary";}
@@ -567,7 +567,7 @@ div.innerHTML="<div class='avatar'>"+(u.photo?"<img src='"+u.photo+"'>":(u.saved
 div.querySelector("b").innerText=u.saved_name||u.name;
 div.querySelector(".chat").onclick=function(){location.href="/chats";};
 div.querySelector(".del").onclick=async function(){
-if(!confirm(u.email+" valu account delete kari dau? Pachhu nahi ave."))return;
+if(!confirm("The account "+u.email+" will be deleted. It will not come back."))return;
 await fetch("/delete-user",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({email:u.email})});
 location.reload();};
 box.appendChild(div);});});
@@ -576,7 +576,7 @@ box.appendChild(div);});});
 app.get("/ai-summary",(req,res)=>res.send(HEAD("AI Summary")+`
 <div class="wrap"><button class="btn" onclick="location.href='/dashboard'">Back to Dashboard</button>
 <div class="card" style="display:block"><h2>AI Summary</h2>
-<p style="color:#64748b">Meeting puri thaya pachhi summary automatic ahi avse.</p>
+<p style="color:#64748b">Summary will appear here automatically after the meeting ends.</p>
 <label>Meeting Title</label><input id="title">
 <label>Meeting Notes</label><textarea id="notes" style="min-height:160px"></textarea>
 <button class="btn" style="width:100%" onclick="gen()">Generate Summary</button>
@@ -663,8 +663,8 @@ app.get("/group-chat",(req,res)=>res.send(HEAD("Group Chat")+`
 <div id="chat"><div class="head"><button onclick="location.href='/dashboard'">←</button>
 <div><div style="font-size:18px">Group Chat</div><div style="font-size:12px">All participants</div></div></div>
 <div id="msgs"></div><div id="emojis"></div>
-<div id="pollForm"><input id="pq" placeholder="Sawal"><input id="p1" placeholder="Pehlo jawab">
-<input id="p2" placeholder="Bijo jawab"><button class="btn" style="width:100%" onclick="createPoll()">Poll Bhejo</button></div>
+<div id="pollForm"><input id="pq" placeholder="Question"><input id="p1" placeholder="First option">
+<input id="p2" placeholder="Second option"><button class="btn" style="width:100%" onclick="createPoll()">Send Poll</button></div>
 <div class="row"><button class="small" onclick="toggleEmoji()">Emoji</button>
 <button class="small" onclick="document.getElementById('photoFile').click()">Photo</button>
 <button class="small" id="micBtn" onclick="toggleVoice()">Mic</button>
@@ -790,7 +790,7 @@ body.chatOpen #home{display:none}body.chatOpen #right{display:flex}.back{display
 <button class="chip active" id="chipAll" onclick="setFilter('all')">All</button>
 <button class="chip" id="chipUnread" onclick="setFilter('unread')">Unread</button></div>
 <div id="list"><p style="padding:16px">Loading...</p></div></div>
-<div id="right"><div id="placeholder">Chat pasand karo</div>
+<div id="right"><div id="placeholder">Select a chat</div>
 <div id="chat"><div class="chat-head">
 <button class="back" onclick="back()">←</button>
 <div class="avatar" id="chatAvatar">?</div>
@@ -807,8 +807,8 @@ body.chatOpen #home{display:none}body.chatOpen #right{display:flex}.back{display
 <div id="contactBox" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:20;align-items:center;justify-content:center">
 <div style="background:#fff;width:92%;max-width:380px;border-radius:14px;padding:24px">
 <h3 style="margin:0 0 14px">New Contact</h3>
-<input id="cName" placeholder="Contact ka naam, jaise Rahul">
-<input id="cEmail" type="email" placeholder="Uska email">
+<input id="cName" placeholder="Contact name, for example Rahul">
+<input id="cEmail" type="email" placeholder="Their email">
 <p id="cMsg" style="color:#dc2626;min-height:18px"></p>
 <div style="display:flex;gap:10px">
 <button class="btn" style="flex:1;background:#f0f2f5;color:#111" onclick="closeContact()">Cancel</button>
@@ -843,7 +843,7 @@ function addContact(){document.getElementById("contactBox").style.display="flex"
 function closeContact(){document.getElementById("contactBox").style.display="none";}
 async function saveContact(){
 var n=document.getElementById("cName").value.trim(),e=document.getElementById("cEmail").value.trim();
-if(!n||!e){document.getElementById("cMsg").innerText="Naam aur email dono likho";return;}
+if(!n||!e){document.getElementById("cMsg").innerText="Enter name and email";return;}
 var d=await (await fetch("/add-contact",{method:"POST",headers:{"Content-Type":"application/json"},
 body:JSON.stringify({owner:me,email:e,savedName:n})})).json();
 if(!d.ok){document.getElementById("cMsg").innerText=d.msg;return;}
@@ -937,7 +937,7 @@ document.getElementById("replyBar").style.display="block";
 document.getElementById("text").focus();});
 if(m.sender===me&&m.text&&!m.deleted)item("✏️ Edit message",function(){
 editingId=m.id;var i=document.getElementById("text");i.value=m.text;i.focus();toggleSend();
-toast("Message badal kar Send dabao");});
+toast("Edit the message and press Send");});
 if(m.sender===me&&!m.deleted)item("Delete for everyone",async function(){
 await fetch("/delete-message",{method:"POST",headers:{"Content-Type":"application/json"},
 body:JSON.stringify({id:m.id,me:me})});loadMsgs();});
@@ -970,7 +970,7 @@ box.scrollTop=box.scrollHeight;}
 async function post(data){
 var d=await (await fetch("/send-message",{method:"POST",headers:{"Content-Type":"application/json"},
 body:JSON.stringify(Object.assign({sender:me,receiver:other,replyTo:replyTo},data))})).json();
-if(d.blocked)toast("🚫 Block hai, message nahi jayega");
+if(d.blocked)toast("🚫 Blocked, message will not be sent");
 cancelReply();loadMsgs();loadUsers();}
 async function sendMsg(){var i=document.getElementById("text"),t=i.value.trim();
 if(!t)return;i.value="";toggleSend();
@@ -1003,3 +1003,11 @@ loadUsers();setInterval(loadUsers,5000);
 initDB().then(()=>app.listen(process.env.PORT||3000,()=>console.log("Server is running")))
 .catch(e=>{console.log("Database error:",e.message);
 app.listen(process.env.PORT||3000,()=>console.log("Server is running"));});
+Paste karte time:
+
+- *1.* GitHub me `server.js`, pencil, *Ctrl + A*, *Delete*, phir paste
+- *2.* Upar pehli line dekho: `const express=require("express");`
+- *3.* *Commit changes* dabao
+- *4.* Render *Live* ho jaye to *Ctrl + Shift + R*
+
+Ab *Today* button English me dikhega, Gujarati kahi nahi aayega. Paste karke batao, Today dikha kya?
