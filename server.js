@@ -9,89 +9,75 @@ const pool = new Pool({
   ssl: { rejectUnauthorized: false }
 });
 
-pool.query(`CREATE TABLE IF NOT EXISTS app_users (
-  id SERIAL PRIMARY KEY, name TEXT, email TEXT UNIQUE, password TEXT
-)`).then(() => console.log("Database ready"))
-  .catch(e => console.log("Database error:", e.message));
-
-pool.query(`ALTER TABLE app_users
-  ADD COLUMN IF NOT EXISTS photo TEXT,
-  ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP,
-  ADD COLUMN IF NOT EXISTS typing_to TEXT,
-  ADD COLUMN IF NOT EXISTS typing_at TIMESTAMP,
-  ADD COLUMN IF NOT EXISTS hide_last_seen BOOLEAN DEFAULT FALSE`
-).catch(e => console.log("Users columns error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS messages (
-  id SERIAL PRIMARY KEY, sender TEXT, receiver TEXT, text TEXT,
-  created_at TIMESTAMP DEFAULT NOW()
-)`).catch(e => console.log("Messages table error:", e.message));
-
-pool.query(`ALTER TABLE messages
-  ADD COLUMN IF NOT EXISTS seen BOOLEAN DEFAULT FALSE,
-  ADD COLUMN IF NOT EXISTS image TEXT,
-  ADD COLUMN IF NOT EXISTS audio TEXT,
-  ADD COLUMN IF NOT EXISTS reply_to TEXT,
-  ADD COLUMN IF NOT EXISTS file_name TEXT,
-  ADD COLUMN IF NOT EXISTS file_data TEXT,
-  ADD COLUMN IF NOT EXISTS deleted BOOLEAN DEFAULT FALSE`
-).catch(e => console.log("Messages columns error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS group_messages (
-  id SERIAL PRIMARY KEY, sender TEXT, sender_name TEXT,
-  text TEXT, image TEXT, audio TEXT,
-  created_at TIMESTAMP DEFAULT NOW()
-)`).catch(e => console.log("Group table error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS chat_clears (
-  email TEXT, other TEXT, up_to_id INT DEFAULT 0,
-  PRIMARY KEY (email, other)
-)`).catch(e => console.log("Chat clears error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS contacts (
-  owner TEXT, contact_email TEXT, saved_name TEXT,
-  PRIMARY KEY (owner, contact_email)
-)`).catch(e => console.log("Contacts error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS reactions (
-  message_id INT, email TEXT, emoji TEXT,
-  PRIMARY KEY (message_id, email)
-)`).catch(e => console.log("Reactions error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS blocks (
-  blocker TEXT, blocked TEXT,
-  PRIMARY KEY (blocker, blocked)
-)`).catch(e => console.log("Blocks error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS polls (
-  id SERIAL PRIMARY KEY, question TEXT, option1 TEXT, option2 TEXT,
-  created_by TEXT, created_at TIMESTAMP DEFAULT NOW()
-)`).catch(e => console.log("Polls error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS poll_votes (
-  poll_id INT, email TEXT, choice INT,
-  PRIMARY KEY (poll_id, email)
-)`).catch(e => console.log("Poll votes error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS meetings (
-  id SERIAL PRIMARY KEY, title TEXT, date TEXT, time TEXT, host TEXT,
-  created_at TIMESTAMP DEFAULT NOW()
-)`).catch(e => console.log("Meetings table error:", e.message));
-
-pool.query(`ALTER TABLE meetings
-  ADD COLUMN IF NOT EXISTS full_name TEXT,
-  ADD COLUMN IF NOT EXISTS gender TEXT,
-  ADD COLUMN IF NOT EXISTS username TEXT,
-  ADD COLUMN IF NOT EXISTS meeting_password TEXT,
-  ADD COLUMN IF NOT EXISTS department TEXT,
-  ADD COLUMN IF NOT EXISTS location TEXT,
-  ADD COLUMN IF NOT EXISTS reminded BOOLEAN DEFAULT FALSE`
-).catch(e => console.log("Meetings columns error:", e.message));
-
-pool.query(`CREATE TABLE IF NOT EXISTS summaries (
-  id SERIAL PRIMARY KEY, email TEXT, title TEXT, notes TEXT, summary TEXT,
-  created_at TIMESTAMP DEFAULT NOW()
-)`).catch(e => console.log("Summaries table error:", e.message));
+async function initDB() {
+  await pool.query(`CREATE TABLE IF NOT EXISTS app_users (
+    id SERIAL PRIMARY KEY, name TEXT, email TEXT UNIQUE, password TEXT
+  )`);
+  await pool.query(`ALTER TABLE app_users
+    ADD COLUMN IF NOT EXISTS photo TEXT,
+    ADD COLUMN IF NOT EXISTS last_seen TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS typing_to TEXT,
+    ADD COLUMN IF NOT EXISTS typing_at TIMESTAMP,
+    ADD COLUMN IF NOT EXISTS hide_last_seen BOOLEAN DEFAULT FALSE`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS messages (
+    id SERIAL PRIMARY KEY, sender TEXT, receiver TEXT, text TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`);
+  await pool.query(`ALTER TABLE messages
+    ADD COLUMN IF NOT EXISTS seen BOOLEAN DEFAULT FALSE,
+    ADD COLUMN IF NOT EXISTS image TEXT,
+    ADD COLUMN IF NOT EXISTS audio TEXT,
+    ADD COLUMN IF NOT EXISTS reply_to TEXT,
+    ADD COLUMN IF NOT EXISTS file_name TEXT,
+    ADD COLUMN IF NOT EXISTS file_data TEXT,
+    ADD COLUMN IF NOT EXISTS deleted BOOLEAN DEFAULT FALSE`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS group_messages (
+    id SERIAL PRIMARY KEY, sender TEXT, sender_name TEXT,
+    text TEXT, image TEXT, audio TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS chat_clears (
+    email TEXT, other TEXT, up_to_id INT DEFAULT 0,
+    PRIMARY KEY (email, other)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS contacts (
+    owner TEXT, contact_email TEXT, saved_name TEXT,
+    PRIMARY KEY (owner, contact_email)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS reactions (
+    message_id INT, email TEXT, emoji TEXT,
+    PRIMARY KEY (message_id, email)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS blocks (
+    blocker TEXT, blocked TEXT,
+    PRIMARY KEY (blocker, blocked)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS polls (
+    id SERIAL PRIMARY KEY, question TEXT, option1 TEXT, option2 TEXT,
+    created_by TEXT, created_at TIMESTAMP DEFAULT NOW()
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS poll_votes (
+    poll_id INT, email TEXT, choice INT,
+    PRIMARY KEY (poll_id, email)
+  )`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS meetings (
+    id SERIAL PRIMARY KEY, title TEXT, date TEXT, time TEXT, host TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`);
+  await pool.query(`ALTER TABLE meetings
+    ADD COLUMN IF NOT EXISTS full_name TEXT,
+    ADD COLUMN IF NOT EXISTS gender TEXT,
+    ADD COLUMN IF NOT EXISTS username TEXT,
+    ADD COLUMN IF NOT EXISTS meeting_password TEXT,
+    ADD COLUMN IF NOT EXISTS department TEXT,
+    ADD COLUMN IF NOT EXISTS location TEXT,
+    ADD COLUMN IF NOT EXISTS reminded BOOLEAN DEFAULT FALSE`);
+  await pool.query(`CREATE TABLE IF NOT EXISTS summaries (
+    id SERIAL PRIMARY KEY, email TEXT, title TEXT, notes TEXT, summary TEXT,
+    created_at TIMESTAMP DEFAULT NOW()
+  )`);
+  console.log("Database ready");
+}
 
 const otps = {};
 const resets = {};
@@ -256,6 +242,15 @@ app.post("/add-contact", async (req, res) => {
   } catch (e) { res.json({ ok:false, msg:"Contact could not be saved" }); }
 });
 
+app.post("/delete-contact", async (req, res) => {
+  try {
+    await pool.query(
+      "DELETE FROM contacts WHERE owner=$1 AND contact_email=$2",
+      [req.body.owner, req.body.email]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
 app.post("/toggle-block", async (req, res) => {
   try {
     const { me, other } = req.body;
@@ -312,6 +307,14 @@ app.post("/vote", async (req, res) => {
       `INSERT INTO poll_votes (poll_id, email, choice) VALUES ($1,$2,$3)
        ON CONFLICT (poll_id, email) DO UPDATE SET choice=$3`,
       [req.body.pollId, req.body.email, req.body.choice]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
+app.post("/delete-poll", async (req, res) => {
+  try {
+    await pool.query("DELETE FROM poll_votes WHERE poll_id=$1", [req.body.id]);
+    await pool.query("DELETE FROM polls WHERE id=$1", [req.body.id]);
     res.json({ ok:true });
   } catch (e) { res.json({ ok:false }); }
 });
@@ -409,6 +412,17 @@ app.post("/send-message", async (req, res) => {
   } catch (e) { res.json({ ok:false }); }
 });
 
+app.post("/edit-message", async (req, res) => {
+  try {
+    const { id, me, text } = req.body;
+    if (!text) return res.json({ ok:false });
+    await pool.query(
+      "UPDATE messages SET text=$1 WHERE id=$2 AND sender=$3 AND deleted=FALSE",
+      [text, id, me]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
 app.post("/delete-message", async (req, res) => {
   try {
     await pool.query(
@@ -456,6 +470,15 @@ app.post("/send-group-message", async (req, res) => {
   } catch (e) { res.json({ ok:false }); }
 });
 
+app.post("/delete-group-message", async (req, res) => {
+  try {
+    await pool.query(
+      "DELETE FROM group_messages WHERE id=$1 AND sender=$2",
+      [req.body.id, req.body.me]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
+});
+
 app.post("/create-meeting", async (req, res) => {
   try {
     const { title, date, time, host, fullName, gender, username, password, confirmPassword, department, location } = req.body;
@@ -470,7 +493,10 @@ app.post("/create-meeting", async (req, res) => {
       [title, date, time, host, fullName, gender, username, hash(password), department, location]
     );
     res.json({ ok:true, msg:"Meeting scheduled" });
-  } catch (e) { res.json({ ok:false, msg:"Meeting could not be saved" }); }
+  } catch (e) {
+    console.log("Create meeting error:", e.message);
+    res.json({ ok:false, msg:"Error: " + e.message });
+  }
 });
 
 app.post("/update-meeting", async (req, res) => {
@@ -494,7 +520,10 @@ app.post("/update-meeting", async (req, res) => {
       );
     }
     res.json({ ok:true, msg:"Meeting updated" });
-  } catch (e) { res.json({ ok:false, msg:"Meeting could not be updated" }); }
+  } catch (e) {
+    console.log("Update meeting error:", e.message);
+    res.json({ ok:false, msg:"Error: " + e.message });
+  }
 });
 
 app.get("/meetings", async (req, res) => {
@@ -546,6 +575,15 @@ app.get("/summaries", async (req, res) => {
     );
     res.json({ ok:true, summaries:r.rows });
   } catch (e) { res.json({ ok:false, summaries:[] }); }
+});
+
+app.post("/delete-summary", async (req, res) => {
+  try {
+    await pool.query(
+      "DELETE FROM summaries WHERE id=$1 AND email=$2",
+      [req.body.id, req.body.email]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false }); }
 });
 
 app.get("/", (req, res) => res.send(`<!DOCTYPE html>
@@ -1111,6 +1149,7 @@ button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;backg
 #msg{color:#dc2626;text-align:center}
 .card{background:#fff;border-radius:14px;padding:18px;margin:12px 0}
 .card div{white-space:pre-line;color:#334155;margin-top:8px;line-height:1.6}
+.del{width:auto;padding:8px 16px;margin-top:12px;background:#fee2e2;color:#dc2626;font-size:14px}
 </style></head><body>
 <div class="wrap">
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
@@ -1157,9 +1196,16 @@ async function load(){
   d.summaries.forEach(s => {
     const div = document.createElement("div");
     div.className = "card";
-    div.innerHTML = "<b></b><div></div>";
+    div.innerHTML = "<b></b><div></div><button class='del'>Delete</button>";
     div.querySelector("b").innerText = s.title;
     div.querySelector("div").innerText = s.summary;
+    div.querySelector("button").onclick = async () => {
+      await fetch("/delete-summary", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ id:s.id, email:me })
+      });
+      load();
+    };
     box.appendChild(div);
   });
 }
@@ -1279,9 +1325,11 @@ body{margin:0;font-family:Arial;background:#ece5dd}
 .me{background:#dcf8c6;margin-left:auto}
 .who{font-size:12px;font-weight:bold;color:#128c7e}
 .meta{font-size:11px;color:#667781;text-align:right;margin-left:14px}
+.delMsg{font-size:11px;color:#dc2626;cursor:pointer;margin-left:8px}
 .poll{background:#fff;border-radius:10px;padding:14px;margin:8px 0;max-width:60%}
 .poll button{display:block;width:100%;text-align:left;padding:11px;margin-top:8px;border:1px solid #ddd;border-radius:9px;background:#f8fafc;cursor:pointer;font-size:15px}
 .poll button.mine{background:#d9fdd3;border-color:#00a884}
+.poll button.delPoll{background:#fee2e2;color:#dc2626;text-align:center}
 #pollForm{display:none;background:#fff;padding:14px}
 #pollForm input{width:100%;padding:12px;border:1px solid #ddd;border-radius:9px;margin:5px 0;font-size:15px}
 #pollForm button{width:100%;padding:12px;border:0;border-radius:9px;background:#00a884;color:#fff;cursor:pointer;margin-top:6px}
@@ -1385,6 +1433,19 @@ async function loadMsgs(){
     const meta = document.createElement("span");
     meta.className = "meta"; meta.innerText = fmt(m.created_at);
     div.appendChild(span); div.appendChild(meta);
+    if(m.sender === me){
+      const del = document.createElement("span");
+      del.className = "delMsg";
+      del.innerText = "Delete";
+      del.onclick = async () => {
+        await fetch("/delete-group-message", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ id:m.id, me })
+        });
+        loadMsgs();
+      };
+      div.appendChild(del);
+    }
     box.appendChild(div);
   });
   const pr = await fetch("/polls?me=" + encodeURIComponent(me));
@@ -1408,6 +1469,19 @@ async function loadMsgs(){
       };
       div.appendChild(btn);
     });
+    if(p.created_by === myName){
+      const del = document.createElement("button");
+      del.className = "delPoll";
+      del.innerText = "Delete Poll";
+      del.onclick = async () => {
+        await fetch("/delete-poll", {
+          method:"POST", headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({ id:p.id })
+        });
+        loadMsgs();
+      };
+      div.appendChild(del);
+    }
     box.appendChild(div);
   });
   box.scrollTop = box.scrollHeight;
@@ -1605,6 +1679,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
         <div onclick="toggleMsgSearch()">🔍 Search messages</div>
         <div onclick="document.getElementById('bgFile').click()">🖼️ Chat background photo</div>
         <div onclick="removeBg()">Remove background</div>
+        <div onclick="deleteContact()">🗑️ Delete contact name</div>
         <div id="blockItem" onclick="toggleBlock()">🚫 Block</div>
         <div onclick="clearChat()">Clear chat</div>
         <div onclick="back()">Close chat</div>
@@ -1663,7 +1738,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:#f0f2f5;display:flex;heigh
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
 let other = null, timer = null, replyTo = null, filter = "all";
-let allMsgs = [], prevUnread = null, otherBlocked = false;
+let allMsgs = [], prevUnread = null, otherBlocked = false, editingId = null;
 const fmt = t => t ? new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "";
 function ping(typingTo){
   fetch("/ping", { method:"POST", headers:{"Content-Type":"application/json"},
@@ -1719,6 +1794,14 @@ async function saveContact(){
     return;
   }
   closeContact();
+  loadUsers();
+}
+async function deleteContact(){
+  await fetch("/delete-contact", {
+    method:"POST", headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({ owner:me, email:other })
+  });
+  showToast("Contact name deleted");
   loadUsers();
 }
 function setFilter(f){
@@ -1969,6 +2052,19 @@ function showMsgMenu(e, m, bubble){
     document.getElementById("text").focus();
   };
   menu.appendChild(reply);
+  if(m.sender === me && m.text && !m.deleted){
+    const edit = document.createElement("div");
+    edit.innerText = "✏️ Edit message";
+    edit.onclick = () => {
+      editingId = m.id;
+      const input = document.getElementById("text");
+      input.value = m.text;
+      input.focus();
+      toggleSend();
+      showToast("Message badal kar Send dabao");
+    };
+    menu.appendChild(edit);
+  }
   if(m.text && !m.deleted){
     [["🌐 Hindi me samjho", "hi"], ["🌐 English me samjho", "en"],
      ["🌐 Gujarati me samjho", "gu"]].forEach(([label, lang]) => {
@@ -1992,7 +2088,7 @@ function showMsgMenu(e, m, bubble){
   }
   menu.style.display = "block";
   menu.style.left = Math.min(e.clientX, innerWidth - 240) + "px";
-  menu.style.top = Math.min(e.clientY, innerHeight - 320) + "px";
+  menu.style.top = Math.min(e.clientY, innerHeight - 360) + "px";
 }
 async function loadMsgs(){
   loadStatus();
@@ -2079,12 +2175,22 @@ async function post(data){
   loadMsgs();
   loadUsers();
 }
-function sendMsg(){
+async function sendMsg(){
   const input = document.getElementById("text");
   const text = input.value.trim();
   if(!text) return;
   input.value = "";
   toggleSend();
+  if(editingId){
+    await fetch("/edit-message", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ id:editingId, me, text })
+    });
+    editingId = null;
+    loadMsgs();
+    loadUsers();
+    return;
+  }
   post({ text });
 }
 function sendPhoto(){
@@ -2135,4 +2241,11 @@ loadUsers();
 setInterval(loadUsers, 5000);
 </script></body></html>`));
 
-app.listen(process.env.PORT || 3000, () => console.log("Server is running"));
+initDB()
+  .then(() => app.listen(process.env.PORT || 3000,
+    () => console.log("Server is running")))
+  .catch(e => {
+    console.log("Database error:", e.message);
+    app.listen(process.env.PORT || 3000,
+      () => console.log("Server is running without database"));
+  });
