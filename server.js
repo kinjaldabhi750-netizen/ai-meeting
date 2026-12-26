@@ -127,9 +127,19 @@ app.post("/reset-password", async (req, res) => {
 
 app.get("/users", async (req, res) => {
   try {
+    const me = req.query.me || "";
     const r = await pool.query(
-      "SELECT name, email FROM app_users WHERE email <> $1 ORDER BY name",
-      [req.query.me || ""]
+      `SELECT u.name, u.email,
+        (SELECT text FROM messages
+         WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
+         ORDER BY id DESC LIMIT 1) AS last_text,
+        (SELECT created_at FROM messages
+         WHERE (sender=$1 AND receiver=u.email) OR (sender=u.email AND receiver=$1)
+         ORDER BY id DESC LIMIT 1) AS last_time
+       FROM app_users u
+       WHERE u.email <> $1
+       ORDER BY last_time DESC NULLS LAST, u.name`,
+      [me]
     );
     res.json({ ok:true, users:r.rows });
   } catch (e) {
@@ -140,7 +150,7 @@ app.get("/users", async (req, res) => {
 app.get("/messages", async (req, res) => {
   try {
     const r = await pool.query(
-      `SELECT sender, receiver, text FROM messages
+      `SELECT sender, receiver, text, created_at FROM messages
        WHERE (sender=$1 AND receiver=$2) OR (sender=$2 AND receiver=$1)
        ORDER BY id`,
       [req.query.me, req.query.other]
@@ -169,15 +179,15 @@ app.get("/", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI Meeting Assistant</title>
 <style>
-body{margin:0;font-family:Arial;background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#fff;display:flex;justify-content:center;align-items:center;min-height:100vh}
-.box{background:rgba(255,255,255,.08);padding:30px;border-radius:16px;width:90%;max-width:380px;text-align:center}
-input{width:100%;padding:12px;margin:8px 0;border:0;border-radius:8px;box-sizing:border-box}
-button{width:100%;padding:12px;margin:8px 0;border:0;border-radius:8px;background:#00c853;color:#fff;font-size:16px;cursor:pointer}
-#msg{color:#ffd54f;min-height:20px}
-a{color:#80d8ff;cursor:pointer}
+body{margin:0;font-family:Arial;background:#075e54;color:#fff;display:flex;justify-content:center;align-items:center;min-height:100vh}
+.box{background:#fff;color:#111;padding:30px;border-radius:16px;width:90%;max-width:380px;text-align:center}
+input{width:100%;padding:12px;margin:8px 0;border:1px solid #ddd;border-radius:24px;box-sizing:border-box}
+button{width:100%;padding:12px;margin:8px 0;border:0;border-radius:24px;background:#25d366;color:#fff;font-size:16px;cursor:pointer}
+#msg{color:#075e54;min-height:20px}
+a{color:#128c7e;cursor:pointer}
 </style></head><body>
 <div class="box">
-<h1>AI Meeting Assistant</h1>
+<h1>💬 AI Meeting</h1>
 <h3 id="title">Create Account</h3>
 <input id="name" placeholder="Full Name">
 <input id="email" type="email" placeholder="Email">
@@ -261,70 +271,101 @@ function showForgot(){
 
 app.get("/dashboard", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Dashboard</title>
+<title>Chats</title>
 <style>
-body{margin:0;font-family:Arial;background:linear-gradient(135deg,#0f2027,#203a43,#2c5364);color:#fff;display:flex;justify-content:center;min-height:100vh}
-.box{background:rgba(255,255,255,.08);padding:20px;border-radius:16px;width:94%;max-width:420px;margin:16px 0;text-align:center;height:fit-content}
-button{padding:12px;border:0;border-radius:8px;background:#00c853;color:#fff;font-size:15px;cursor:pointer}
-.user{width:100%;margin:6px 0;background:rgba(255,255,255,.15);text-align:left}
-#chat{display:none}
-#msgs{height:300px;overflow-y:auto;text-align:left;padding:10px;background:rgba(0,0,0,.2);border-radius:10px}
-.me{background:#00c853;padding:8px 12px;border-radius:12px;margin:6px 0 6px auto;width:fit-content;max-width:80%}
-.other{background:#fff;color:#000;padding:8px 12px;border-radius:12px;margin:6px auto 6px 0;width:fit-content;max-width:80%}
-.row{display:flex;gap:8px;margin-top:10px}
-.row input{flex:1;padding:12px;border:0;border-radius:8px}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial;background:#ece5dd}
+.header{background:#075e54;color:#fff;padding:14px 16px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0}
+.header h2{margin:0;font-size:20px}
+.header button{background:none;border:0;color:#fff;font-size:15px;cursor:pointer}
+#list{background:#fff;min-height:100vh}
+.user{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid #eee;cursor:pointer}
+.avatar{width:50px;height:50px;border-radius:50%;background:#128c7e;color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;font-weight:bold;flex-shrink:0}
+.info{flex:1;min-width:0}
+.name{font-size:17px;color:#111}
+.last{font-size:14px;color:#667781;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.time{font-size:12px;color:#667781}
+#chat{display:none;flex-direction:column;height:100vh}
+.chat-head{background:#075e54;color:#fff;padding:10px 12px;display:flex;align-items:center;gap:10px}
+.chat-head .avatar{width:40px;height:40px;font-size:18px;background:#25d366}
+.back{background:none;border:0;color:#fff;font-size:22px;cursor:pointer}
+#msgs{flex:1;overflow-y:auto;padding:14px;background:#ece5dd}
+.bubble{max-width:78%;padding:8px 10px 5px;border-radius:8px;margin:5px 0;width:fit-content;box-shadow:0 1px 1px rgba(0,0,0,.15);font-size:15px}
+.me{background:#dcf8c6;margin-left:auto}
+.other{background:#fff}
+.meta{font-size:11px;color:#667781;text-align:right;margin-left:14px}
+.tick{color:#34b7f1}
+.row{display:flex;gap:8px;padding:8px;background:#f0f0f0}
+.row input{flex:1;padding:13px 16px;border:0;border-radius:24px;font-size:16px;outline:none}
+.send{width:50px;height:50px;border:0;border-radius:50%;background:#25d366;color:#fff;font-size:20px;cursor:pointer}
 </style></head><body>
-<div class="box">
-<h1>AI Meeting Assistant</h1>
-<h3 id="welcome"></h3>
-<div id="list">
-<p>Chat karva user pasand karo:</p>
-<div id="users">Loading...</div>
+
+<div id="home">
+  <div class="header">
+    <h2>💬 AI Meeting</h2>
+    <button onclick="localStorage.clear();location.href='/'">Logout</button>
+  </div>
+  <div id="list"><p style="padding:16px">Loading...</p></div>
 </div>
+
 <div id="chat">
-<button onclick="back()">← Back</button>
-<h3 id="chatName"></h3>
-<div id="msgs"></div>
-<div class="row">
-<input id="text" placeholder="Message lakho">
-<button onclick="sendMsg()">Send</button>
+  <div class="chat-head">
+    <button class="back" onclick="back()">←</button>
+    <div class="avatar" id="chatAvatar">?</div>
+    <div>
+      <div id="chatName" style="font-size:17px"></div>
+      <div style="font-size:12px;opacity:.85">online</div>
+    </div>
+  </div>
+  <div id="msgs"></div>
+  <div class="row">
+    <input id="text" placeholder="Message" onkeydown="if(event.key==='Enter')sendMsg()">
+    <button class="send" onclick="sendMsg()">➤</button>
+  </div>
 </div>
-</div>
-<br>
-<button style="width:100%" onclick="localStorage.clear();location.href='/'">Logout</button>
-</div>
+
 <script>
 const me = localStorage.getItem("email");
 if(!me) location.href = "/";
-document.getElementById("welcome").innerText = "Welcome " + (localStorage.getItem("name") || "");
 let other = null, timer = null;
+
+const fmt = t => t ? new Date(t).toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}) : "";
 
 async function loadUsers(){
   const r = await fetch("/users?me=" + encodeURIComponent(me));
   const d = await r.json();
-  const box = document.getElementById("users");
-  if(!d.users.length){ box.innerText = "Haji bijo koi user nathi. Bija ne account banavva kaho."; return; }
+  const box = document.getElementById("list");
+  if(!d.users.length){
+    box.innerHTML = "<p style='padding:16px'>Haji bijo koi user nathi. Bija ne account banavva kaho.</p>";
+    return;
+  }
   box.innerHTML = "";
   d.users.forEach(u => {
-    const b = document.createElement("button");
-    b.className = "user";
-    b.innerText = "👤 " + u.name;
-    b.onclick = () => openChat(u);
-    box.appendChild(b);
+    const div = document.createElement("div");
+    div.className = "user";
+    div.innerHTML =
+      "<div class='avatar'>" + u.name.charAt(0).toUpperCase() + "</div>" +
+      "<div class='info'><div class='name'></div><div class='last'></div></div>" +
+      "<div class='time'>" + fmt(u.last_time) + "</div>";
+    div.querySelector(".name").innerText = u.name;
+    div.querySelector(".last").innerText = u.last_text || "Tap to chat";
+    div.onclick = () => openChat(u);
+    box.appendChild(div);
   });
 }
 function openChat(u){
   other = u.email;
-  document.getElementById("list").style.display = "none";
-  document.getElementById("chat").style.display = "block";
+  document.getElementById("home").style.display = "none";
+  document.getElementById("chat").style.display = "flex";
   document.getElementById("chatName").innerText = u.name;
+  document.getElementById("chatAvatar").innerText = u.name.charAt(0).toUpperCase();
   loadMsgs();
   timer = setInterval(loadMsgs, 3000);
 }
 function back(){
   clearInterval(timer);
   document.getElementById("chat").style.display = "none";
-  document.getElementById("list").style.display = "block";
+  document.getElementById("home").style.display = "block";
   loadUsers();
 }
 async function loadMsgs(){
@@ -334,8 +375,14 @@ async function loadMsgs(){
   box.innerHTML = "";
   d.messages.forEach(m => {
     const div = document.createElement("div");
-    div.className = m.sender === me ? "me" : "other";
-    div.innerText = m.text;
+    div.className = "bubble " + (m.sender === me ? "me" : "other");
+    const span = document.createElement("span");
+    span.innerText = m.text;
+    const meta = document.createElement("span");
+    meta.className = "meta";
+    meta.innerHTML = fmt(m.created_at) + (m.sender === me ? " <span class='tick'>✓✓</span>" : "");
+    div.appendChild(span);
+    div.appendChild(meta);
     box.appendChild(div);
   });
   box.scrollTop = box.scrollHeight;
@@ -353,6 +400,9 @@ async function sendMsg(){
   loadMsgs();
 }
 loadUsers();
+setInterval(() => {
+  if(document.getElementById("home").style.display !== "none") loadUsers();
+}, 5000);
 </script></body></html>`));
 
 app.listen(process.env.PORT || 3000, () => console.log("Server is running"));
