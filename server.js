@@ -1,4 +1,3 @@
-Ye lo pura code, sab English me kar diya hai. Pehli line se copy karna, `const express` wali line chhutni nahi chahiye:
 const express=require("express");
 const crypto=require("crypto");
 const {Pool}=require("pg");
@@ -37,7 +36,6 @@ for(const m of r.rows){const diff=Date.parse(m.date+"T"+m.time+":00+05:30")-Date
 if(diff>0&&diff<=3600000){await sendMail(m.host,"Meeting Reminder: "+m.title,`<h2>${m.title}</h2><p>${m.date} at ${m.time}</p>`);
 await pool.query("UPDATE meetings SET reminded=TRUE WHERE id=$1",[m.id]);}}
 }catch(e){console.log(e.message);}},60000);
-
 app.post("/send-otp",async(req,res)=>{try{
 const{name,email,password}=req.body;
 if(!name||!email||!password)return res.json({ok:false,msg:"Please fill all fields"});
@@ -240,7 +238,6 @@ res.json({ok:true,summaries:r.rows});}catch(e){res.json({ok:false,summaries:[]})
 app.post("/delete-summary",async(req,res)=>{try{
 await pool.query("DELETE FROM summaries WHERE id=$1 AND email=$2",[req.body.id,req.body.email]);
 res.json({ok:true});}catch(e){res.json({ok:false});}});
-
 const CSS=`*{box-sizing:border-box}body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff)}
 .wrap{width:94%;max-width:700px;margin:24px auto}h2{color:#1e293b}
 .card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
@@ -263,7 +260,6 @@ function isToday(m){return m.date===new Date().toLocaleDateString("en-CA");}
 function badge(m){if(isDone(m))return "<span class='status completed'>Completed</span>";
 if(isToday(m))return "<span class='status today'>Today</span>";
 return "<span class='status pending'>Pending</span>";}`;
-
 app.get("/",(req,res)=>res.send(HEAD("AI Meeting")+`
 <style>body{background:#075e54;display:flex;justify-content:center;align-items:center;min-height:100vh}
 .box{text-align:center;max-width:380px}input{border-radius:24px}
@@ -303,7 +299,6 @@ el("otpBox").style.display="none";el("password").style.display="none";el("otpBtn
 el("mainBtn").innerText="Send OTP";el("switch").innerHTML='Remember? <a onclick="showLogin()">Login</a>';
 el("forgot").style.display="none";say("");}
 </script></body></html>`));
-
 app.get("/dashboard",(req,res)=>res.send(HEAD("Dashboard")+`
 <style>body{display:flex}.side{width:230px;background:linear-gradient(180deg,#312e81,#0f172a);color:#cbd5e1;padding:20px 14px;min-height:100vh;position:sticky;top:0;height:100vh;overflow:auto}
 .side b{color:#fff;font-size:20px;display:block;padding:4px 10px 20px}
@@ -392,7 +387,6 @@ fetch("/unread?me="+encodeURIComponent(email)).then(function(r){return r.json();
 var b=document.getElementById("badge");b.innerText=d.count;b.style.display=d.count?"inline-block":"none";});}
 ping();setInterval(ping,5000);
 </script></body></html>`));
-
 app.get("/schedule",(req,res)=>res.send(HEAD("Schedule Meeting")+`
 <div class="box"><h2 id="heading">Schedule Meeting</h2>
 <label>Full Name</label><input id="fullName">
@@ -434,7 +428,6 @@ location:v("location"),host:localStorage.getItem("email")})});
 var d=await r.json();document.getElementById("msg").innerText=d.msg;
 if(d.ok)setTimeout(function(){location.href="/dashboard";},900);}
 </script></body></html>`));
-
 app.get("/all-meetings",(req,res)=>res.send(HEAD("All Meetings")+`
 <div class="wrap"><button class="btn" onclick="location.href='/dashboard'">Back to Dashboard</button>
 <h2 id="heading">All Meetings</h2>
@@ -475,7 +468,6 @@ box.appendChild(d);});}
 async function load(){var r=await fetch("/meetings");var d=await r.json();all=d.meetings;render();}
 load();
 </script></body></html>`));
-
 app.get("/calendar",(req,res)=>res.send(HEAD("Calendar")+`
 <style>.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px}
 .day{background:#fff;border-radius:12px;padding:14px 6px;text-align:center;min-height:52px}
@@ -510,7 +502,6 @@ list.forEach(function(m){var div=document.createElement("div");div.className="ca
 div.innerHTML="<div><b></b>"+badge(m)+"<small>"+m.date+" at "+m.time+"</small></div>";
 div.querySelector("b").innerText=m.title;box.appendChild(div);});});
 </script></body></html>`));
-
 app.get("/join",(req,res)=>res.send(HEAD("Join Meeting")+`
 <style>body{background:#0f172a}.head{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;color:#fff;gap:10px}
 .head button{background:#dc2626;color:#fff;border:0;padding:10px 20px;border-radius:9px;cursor:pointer;font-weight:600}
@@ -542,7 +533,6 @@ try{await fetch("/summarize",{method:"POST",headers:{"Content-Type":"application
 body:JSON.stringify({email:me,title:mt,notes:notes})});}catch(e){}
 location.href="/ai-summary";}
 </script></body></html>`));
-
 app.get("/participants",(req,res)=>res.send(HEAD("Participants")+`
 <style>.avatar{width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:bold;overflow:hidden;flex-shrink:0}
 .avatar img{width:100%;height:100%;object-fit:cover}.dot{width:10px;height:10px;border-radius:50%;background:#cbd5e1;display:inline-block}
@@ -572,7 +562,6 @@ await fetch("/delete-user",{method:"POST",headers:{"Content-Type":"application/j
 location.reload();};
 box.appendChild(div);});});
 </script></body></html>`));
-
 app.get("/ai-summary",(req,res)=>res.send(HEAD("AI Summary")+`
 <div class="wrap"><button class="btn" onclick="location.href='/dashboard'">Back to Dashboard</button>
 <div class="card" style="display:block"><h2>AI Summary</h2>
@@ -602,7 +591,6 @@ await fetch("/delete-summary",{method:"POST",headers:{"Content-Type":"applicatio
 box.appendChild(div);});}
 load();
 </script></body></html>`));
-
 app.get("/settings",(req,res)=>res.send(HEAD("Settings")+`
 <div class="box"><h2>Settings</h2>
 <img id="preview" style="width:90px;height:90px;border-radius:50%;object-fit:cover;display:none;margin:8px auto">
@@ -641,7 +629,6 @@ async function savePass(){var d=await post("/change-password",{email:me,
 currentPassword:document.getElementById("currentPassword").value,
 newPassword:document.getElementById("newPassword").value});say(d.msg);}
 </script></body></html>`));
-
 app.get("/group-chat",(req,res)=>res.send(HEAD("Group Chat")+`
 <style>body{background:#ece5dd}#chat{display:flex;flex-direction:column;height:100vh}
 .head{background:#075e54;color:#fff;padding:14px 16px;display:flex;gap:12px;align-items:center}
@@ -734,7 +721,6 @@ rd.readAsDataURL(new Blob(chunks,{type:"audio/webm"}));};
 recorder.start();btn.innerText="Stop";}catch(e){alert("Please allow microphone permission");}}
 load();setInterval(load,5000);
 </script></body></html>`));
-
 app.get("/chats",(req,res)=>res.send(HEAD("Chats")+`
 <style>body{background:#f0f2f5;display:flex;height:100vh;overflow:hidden}
 #home{width:380px;flex-shrink:0;background:#fff;border-right:1px solid #e9edef;display:flex;flex-direction:column}
@@ -999,15 +985,6 @@ rd.readAsDataURL(new Blob(chunks,{type:"audio/webm"}));};
 recorder.start();toggleSend();}catch(e){alert("Please allow microphone permission");}}
 loadUsers();setInterval(loadUsers,5000);
 </script></body></html>`));
-
 initDB().then(()=>app.listen(process.env.PORT||3000,()=>console.log("Server is running")))
 .catch(e=>{console.log("Database error:",e.message);
 app.listen(process.env.PORT||3000,()=>console.log("Server is running"));});
-Paste karte time:
-
-- *1.* GitHub me `server.js`, pencil, *Ctrl + A*, *Delete*, phir paste
-- *2.* Upar pehli line dekho: `const express=require("express");`
-- *3.* *Commit changes* dabao
-- *4.* Render *Live* ho jaye to *Ctrl + Shift + R*
-
-Ab *Today* button English me dikhega, Gujarati kahi nahi aayega. Paste karke batao, Today dikha kya?
