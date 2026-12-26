@@ -34,6 +34,15 @@ pool.query(`CREATE TABLE IF NOT EXISTS meetings (
   created_at TIMESTAMP DEFAULT NOW()
 )`).catch(e => console.log("Meetings table error:", e.message));
 
+pool.query(`ALTER TABLE meetings
+  ADD COLUMN IF NOT EXISTS full_name TEXT,
+  ADD COLUMN IF NOT EXISTS gender TEXT,
+  ADD COLUMN IF NOT EXISTS username TEXT,
+  ADD COLUMN IF NOT EXISTS meeting_password TEXT,
+  ADD COLUMN IF NOT EXISTS department TEXT,
+  ADD COLUMN IF NOT EXISTS location TEXT`
+).catch(e => console.log("Meetings columns error:", e.message));
+
 const otps = {};
 const resets = {};
 const hash = p => crypto.createHash("sha256").update(p).digest("hex");
@@ -186,14 +195,20 @@ app.post("/send-message", async (req, res) => {
 
 app.post("/create-meeting", async (req, res) => {
   try {
-    const { title, date, time, host } = req.body;
-    if (!title || !date || !time) return res.json({ ok:false, msg:"Please fill all fields" });
+    const { title, date, time, host, fullName, gender, username, password, confirmPassword, department, location } = req.body;
+    if (!fullName || !title || !date || !time || !gender || !username || !password || !department || !location)
+      return res.json({ ok:false, msg:"Please fill all fields" });
+    if (password !== confirmPassword)
+      return res.json({ ok:false, msg:"Password and Confirm Password do not match" });
     await pool.query(
-      "INSERT INTO meetings (title, date, time, host) VALUES ($1,$2,$3,$4)",
-      [title, date, time, host]
+      `INSERT INTO meetings
+       (title, date, time, host, full_name, gender, username, meeting_password, department, location)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+      [title, date, time, host, fullName, gender, username, hash(password), department, location]
     );
     res.json({ ok:true, msg:"Meeting scheduled" });
   } catch (e) {
+    console.log("Meeting error:", e.message);
     res.json({ ok:false, msg:"Meeting could not be saved" });
   }
 });
@@ -458,39 +473,103 @@ app.get("/schedule", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Schedule Meeting</title>
 <style>
-body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;align-items:center;min-height:100vh}
-.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:420px;box-shadow:0 14px 30px rgba(99,102,241,.2)}
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center;padding:24px 0}
+.box{background:#fff;padding:30px;border-radius:18px;width:92%;max-width:460px;box-shadow:0 14px 30px rgba(99,102,241,.2)}
 h2{margin:0 0 6px;color:#1e293b}
-p{color:#64748b;margin:0 0 18px}
+p{color:#64748b;margin:0 0 10px}
 label{display:block;font-size:14px;font-weight:600;color:#334155;margin:14px 0 6px}
-input{width:100%;padding:13px;border:1px solid #e2e8f0;border-radius:10px;box-sizing:border-box;font-size:15px}
+input,select{width:100%;padding:13px;border:1px solid #e2e8f0;border-radius:10px;box-sizing:border-box;font-size:15px;background:#fff}
 button{width:100%;padding:14px;margin-top:22px;border:0;border-radius:10px;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-size:16px;font-weight:600;cursor:pointer}
+.loc{background:#eef2ff;color:#4f46e5;margin-top:8px;padding:11px}
 .back{background:#f1f5f9;color:#334155;margin-top:10px}
-#msg{color:#16a34a;text-align:center;min-height:20px}
+#msg{color:#16a34a;text-align:center;min-height:20px;margin-top:12px}
 </style></head><body>
 <div class="box">
 <h2>Schedule Meeting</h2>
 <p>Fill the details and save your meeting.</p>
-<label>Meeting Title</label>
+
+<label>Full Name</label>
+<input id="fullName" placeholder="Enter your full name">
+
+<label>Project Title</label>
 <input id="title" placeholder="Example: Project Discussion">
+
 <label>Date</label>
 <input id="date" type="date">
+
 <label>Time</label>
 <input id="time" type="time">
+
+<label>Gender</label>
+<select id="gender">
+  <option value="">Select Gender</option>
+  <option>Male</option>
+  <option>Female</option>
+  <option>Other</option>
+</select>
+
+<label>Username</label>
+<input id="username" placeholder="Enter username">
+
+<label>Password</label>
+<input id="password" type="password" placeholder="Enter password">
+
+<label>Confirm Password</label>
+<input id="confirmPassword" type="password" placeholder="Enter password again">
+
+<label>Department</label>
+<select id="department">
+  <option value="">Select Department</option>
+  <option>IT</option>
+  <option>HR</option>
+  <option>Sales</option>
+  <option>Marketing</option>
+  <option>Finance</option>
+  <option>Other</option>
+</select>
+
+<label>Location</label>
+<input id="location" placeholder="Your current location">
+<button class="loc" onclick="getLocation()">Use My Current Location</button>
+
 <button onclick="save()">Schedule Meeting</button>
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
 <p id="msg"></p>
 </div>
 <script>
 if(!localStorage.getItem("email")) location.href = "/";
+document.getElementById("fullName").value = localStorage.getItem("name") || "";
+const v = id => document.getElementById(id).value.trim();
+
+function getLocation(){
+  const msg = document.getElementById("msg");
+  msg.innerText = "Finding your location...";
+  if(!navigator.geolocation){ msg.innerText = "Location is not supported in this browser"; return; }
+  navigator.geolocation.getCurrentPosition(async pos => {
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    try{
+      const r = await fetch("https://nominatim.openstreetmap.org/reverse?format=json&lat=" + lat + "&lon=" + lon);
+      const d = await r.json();
+      document.getElementById("location").value = d.display_name || (lat + ", " + lon);
+    }catch(e){
+      document.getElementById("location").value = lat + ", " + lon;
+    }
+    msg.innerText = "Location added";
+  }, () => {
+    msg.innerText = "Please allow location permission";
+  });
+}
+
 async function save(){
-  const title = document.getElementById("title").value.trim();
-  const date = document.getElementById("date").value;
-  const time = document.getElementById("time").value;
   const r = await fetch("/create-meeting", {
     method:"POST",
     headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({ title, date, time, host:localStorage.getItem("email") })
+    body:JSON.stringify({
+      fullName:v("fullName"), title:v("title"), date:v("date"), time:v("time"),
+      gender:v("gender"), username:v("username"), password:v("password"),
+      confirmPassword:v("confirmPassword"), department:v("department"),
+      location:v("location"), host:localStorage.getItem("email")
+    })
   });
   const d = await r.json();
   document.getElementById("msg").innerText = d.msg;
@@ -527,8 +606,10 @@ async function load(){
   d.meetings.forEach(m => {
     const div = document.createElement("div");
     div.className = "card";
-    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small></div><button class='del'>Delete</button>";
+    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small><small class='extra'></small></div><button class='del'>Delete</button>";
     div.querySelector("b").innerText = m.title;
+    div.querySelector(".extra").innerText =
+      [m.full_name, m.department, m.location].filter(Boolean).join(" | ");
     div.querySelector("button").onclick = async () => {
       await fetch("/delete-meeting", {
         method:"POST",
