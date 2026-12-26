@@ -267,6 +267,18 @@ app.post("/add-contact", async (req, res) => {
   } catch (e) { res.json({ ok:false, msg:"Contact could not be saved" }); }
 });
 
+app.post("/delete-user", async (req, res) => {
+  try {
+    const { email } = req.body;
+    await pool.query("DELETE FROM messages WHERE sender=$1 OR receiver=$1", [email]);
+    await pool.query("DELETE FROM group_messages WHERE sender=$1", [email]);
+    await pool.query("DELETE FROM contacts WHERE owner=$1 OR contact_email=$1", [email]);
+    await pool.query("DELETE FROM blocks WHERE blocker=$1 OR blocked=$1", [email]);
+    await pool.query("DELETE FROM app_users WHERE email=$1", [email]);
+    res.json({ ok:true });
+  } catch (e) { res.json({ ok:false, msg:"Error: " + e.message }); }
+});
+
 app.post("/delete-contact", async (req, res) => {
   try {
     await pool.query(
@@ -729,9 +741,9 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .welcome h1{margin:0 0 8px;font-size:30px}
 .welcome p{margin:0;opacity:.92}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:20px}
-.stat{background:#fff;border-radius:16px;padding:22px;border-top:5px solid #6366f1;transition:.2s}
-.stat:nth-child(2){border-top-color:#22c55e}
-.stat:nth-child(3){border-top-color:#f59e0b}
+.stat{background:#fff;border-radius:16px;padding:22px;border-top:5px solid #6366f1;transition:.2s;cursor:pointer}
+.stat:nth-child(2){border-top-color:#f59e0b}
+.stat:nth-child(3){border-top-color:#22c55e}
 .stat:nth-child(4){border-top-color:#ec4899}
 .stat:hover{transform:translateY(-5px)}
 .stat h2{margin:0;font-size:30px;color:#1e293b}
@@ -739,10 +751,14 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 .cols{display:grid;grid-template-columns:2fr 1fr;gap:18px;margin-top:20px}
 .panel{background:#fff;border-radius:16px;padding:22px}
 .panel h3{margin:0 0 14px;color:#1e293b}
-.meeting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #f1f5f9}
+.meeting{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid #f1f5f9;gap:10px}
 .meeting b{color:#1e293b}
 .meeting small{color:#64748b;display:block;margin-top:3px}
-.join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 20px;border-radius:9px;cursor:pointer}
+.status{display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:12px;margin-left:8px;vertical-align:middle}
+.status.pending{background:#fef3c7;color:#92400e}
+.status.completed{background:#dcfce7;color:#166534}
+.status.today{background:#dbeafe;color:#1d4ed8}
+.join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 20px;border-radius:9px;cursor:pointer;flex-shrink:0}
 .activity{padding:10px 0 10px 14px;border-bottom:1px solid #f1f5f9;border-left:3px solid #6366f1;color:#334155;font-size:14px;margin-bottom:6px}
 .activity small{color:#94a3b8;display:block;margin-top:2px}
 .quick{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:20px}
@@ -771,6 +787,8 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
     <a class="active">Dashboard</a>
     <a onclick="location.href='/schedule'">Schedule Meeting</a>
     <a onclick="location.href='/all-meetings'">All Meetings</a>
+    <a onclick="location.href='/all-meetings?filter=pending'">Pending Meetings</a>
+    <a onclick="location.href='/all-meetings?filter=completed'">Completed Meetings</a>
     <a onclick="location.href='/calendar'">Calendar</a>
     <a onclick="location.href='/group-chat'">Group Chat</a>
     <a onclick="location.href='/chats'">Chats<span class="badge" id="badge"></span></a>
@@ -795,20 +813,19 @@ body.dark .activity{color:#e2e8f0;border-bottom-color:#334155}
     <p>Manage your meetings, chat with participants and get AI summaries.</p>
   </div>
   <div class="stats">
-    <div class="stat"><h2 id="totalMeetings">0</h2><p>Total Meetings</p></div>
-    <div class="stat"><h2 id="upcoming">0</h2><p>Upcoming</p></div>
-    <div class="stat"><h2 id="participants">1</h2><p>Participants</p></div>
-    <div class="stat"><h2 id="summaryCount">0</h2><p>AI Summaries</p></div>
+    <div class="stat" onclick="location.href='/all-meetings'"><h2 id="totalMeetings">0</h2><p>Total Meetings</p></div>
+    <div class="stat" onclick="location.href='/all-meetings?filter=pending'"><h2 id="pendingCount">0</h2><p>Pending Meetings</p></div>
+    <div class="stat" onclick="location.href='/all-meetings?filter=completed'"><h2 id="completedCount">0</h2><p>Completed Meetings</p></div>
+    <div class="stat" onclick="location.href='/ai-summary'"><h2 id="summaryCount">0</h2><p>AI Summaries</p></div>
   </div>
   <div class="cols">
     <div class="panel">
-      <h3>Upcoming Meetings</h3>
+      <h3>Pending Meetings</h3>
       <div id="meetingList">Loading...</div>
     </div>
     <div class="panel">
-      <h3>Recent Activity</h3>
-      <div class="activity">You logged in<small>Just now</small></div>
-      <div class="activity">Dashboard opened<small>Just now</small></div>
+      <h3>Completed Meetings</h3>
+      <div id="completedList">Loading...</div>
     </div>
   </div>
   <div class="quick">
@@ -843,41 +860,64 @@ function ping(){
   });
 }
 ping(); setInterval(ping, 5000);
-fetch("/users?me=" + encodeURIComponent(email))
-  .then(r => r.json())
-  .then(d => document.getElementById("participants").innerText = d.users.length + 1);
 fetch("/summaries?me=" + encodeURIComponent(email))
   .then(r => r.json())
   .then(d => document.getElementById("summaryCount").innerText = d.summaries.length);
 let allMeetings = [];
+function meetingTime(m){
+  return Date.parse((m.date || "") + "T" + (m.time || "00:00") + ":00");
+}
+function isCompleted(m){
+  const t = meetingTime(m);
+  return !isNaN(t) && t < Date.now();
+}
+function isToday(m){
+  return m.date === new Date().toLocaleDateString("en-CA");
+}
+function statusBadge(m){
+  if(isCompleted(m)) return "<span class='status completed'>Completed</span>";
+  if(isToday(m)) return "<span class='status today'>Today</span>";
+  return "<span class='status pending'>Pending</span>";
+}
+function meetingRow(m, showJoin){
+  const div = document.createElement("div");
+  div.className = "meeting";
+  div.innerHTML = "<div><b></b>" + statusBadge(m) +
+    "<small>" + m.date + " at " + m.time + "</small></div>" +
+    (showJoin ? "<button class='join'>Join</button>" : "");
+  div.querySelector("b").innerText = m.title;
+  if(showJoin) div.querySelector("button").onclick = () =>
+    location.href = "/join?id=" + m.id + "&title=" + encodeURIComponent(m.title);
+  return div;
+}
 function renderMeetings(){
   const q = document.getElementById("search").value.toLowerCase();
-  const today = new Date().toISOString().slice(0,10);
-  const list = allMeetings.filter(m =>
-    m.date >= today &&
-    (m.title + " " + (m.department || "") + " " + (m.full_name || "")).toLowerCase().includes(q)
-  );
+  const match = m =>
+    (m.title + " " + (m.department || "") + " " + (m.full_name || "")).toLowerCase().includes(q);
+  const pending = allMeetings.filter(m => !isCompleted(m) && match(m));
+  const completed = allMeetings.filter(m => isCompleted(m) && match(m)).reverse();
   const box = document.getElementById("meetingList");
-  if(!list.length){
-    box.innerHTML = "<div class='meeting'><div><b>No meetings found</b><small>Create your first meeting</small></div><button class='join' onclick=\\"location.href='/schedule'\\">Create</button></div>";
-    return;
-  }
   box.innerHTML = "";
-  list.slice(0,5).forEach(m => {
-    const div = document.createElement("div");
-    div.className = "meeting";
-    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small></div><button class='join'>Join</button>";
-    div.querySelector("b").innerText = m.title;
-    div.querySelector("button").onclick = () =>
-      location.href = "/join?id=" + m.id + "&title=" + encodeURIComponent(m.title);
-    box.appendChild(div);
-  });
+  if(!pending.length){
+    box.innerHTML = "<div class='meeting'><div><b>No pending meetings</b><small>Create your first meeting</small></div><button class='join' onclick=\\"location.href='/schedule'\\">Create</button></div>";
+  } else {
+    pending.slice(0,5).forEach(m => box.appendChild(meetingRow(m, true)));
+  }
+  const cbox = document.getElementById("completedList");
+  cbox.innerHTML = "";
+  if(!completed.length){
+    cbox.innerHTML = "<div class='meeting'><div><b>No completed meetings yet</b><small>Samay jato rese etle ahi avse</small></div></div>";
+  } else {
+    completed.slice(0,5).forEach(m => cbox.appendChild(meetingRow(m, false)));
+  }
 }
 fetch("/meetings").then(r => r.json()).then(d => {
   allMeetings = d.meetings;
-  const today = new Date().toISOString().slice(0,10);
   document.getElementById("totalMeetings").innerText = d.meetings.length;
-  document.getElementById("upcoming").innerText = d.meetings.filter(m => m.date >= today).length;
+  document.getElementById("pendingCount").innerText =
+    d.meetings.filter(m => !isCompleted(m)).length;
+  document.getElementById("completedCount").innerText =
+    d.meetings.filter(m => isCompleted(m)).length;
   renderMeetings();
 });
 </script></body></html>`));
@@ -977,8 +1017,15 @@ app.get("/all-meetings", (req, res) => res.send(`<!DOCTYPE html>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
 .wrap{width:94%;max-width:680px;margin:26px 0}
 h2{color:#1e293b}
-.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.chips{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+.chip{border:1px solid #e2e8f0;background:#fff;border-radius:20px;padding:9px 18px;font-size:14px;cursor:pointer;color:#475569;font-weight:600}
+.chip.active{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border-color:transparent}
+.card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
 .card small{color:#64748b;display:block;margin-top:4px}
+.status{display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:12px;margin-left:8px;vertical-align:middle}
+.status.pending{background:#fef3c7;color:#92400e}
+.status.completed{background:#dcfce7;color:#166534}
+.status.today{background:#dbeafe;color:#1d4ed8}
 .join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
 .edit{background:#fef3c7;color:#92400e;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
 .del{background:#fee2e2;color:#dc2626;border:0;padding:9px 14px;border-radius:9px;cursor:pointer}
@@ -987,21 +1034,61 @@ h2{color:#1e293b}
 </style></head><body>
 <div class="wrap">
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
-<h2>All Meetings</h2>
+<h2 id="heading">All Meetings</h2>
+<div class="chips">
+  <button class="chip" id="chip-all" onclick="setFilter('all')">All</button>
+  <button class="chip" id="chip-pending" onclick="setFilter('pending')">Pending</button>
+  <button class="chip" id="chip-completed" onclick="setFilter('completed')">Completed</button>
+  <button class="chip" id="chip-today" onclick="setFilter('today')">Aaj ni</button>
+</div>
 <div id="list">Loading...</div>
 </div>
 <script>
 if(!localStorage.getItem("email")) location.href = "/";
-async function load(){
-  const r = await fetch("/meetings");
-  const d = await r.json();
+let allMeetings = [];
+let filter = new URLSearchParams(location.search).get("filter") || "all";
+function meetingTime(m){
+  return Date.parse((m.date || "") + "T" + (m.time || "00:00") + ":00");
+}
+function isCompleted(m){
+  const t = meetingTime(m);
+  return !isNaN(t) && t < Date.now();
+}
+function isToday(m){
+  return m.date === new Date().toLocaleDateString("en-CA");
+}
+function statusBadge(m){
+  if(isCompleted(m)) return "<span class='status completed'>Completed</span>";
+  if(isToday(m)) return "<span class='status today'>Today</span>";
+  return "<span class='status pending'>Pending</span>";
+}
+function setFilter(f){
+  filter = f;
+  render();
+}
+function render(){
+  ["all","pending","completed","today"].forEach(f =>
+    document.getElementById("chip-" + f).classList.toggle("active", f === filter));
+  document.getElementById("heading").innerText =
+    filter === "pending" ? "Pending Meetings" :
+    filter === "completed" ? "Completed Meetings" :
+    filter === "today" ? "Aaj ni Meetings" : "All Meetings";
+  let list = allMeetings;
+  if(filter === "pending") list = list.filter(m => !isCompleted(m));
+  if(filter === "completed") list = list.filter(m => isCompleted(m)).reverse();
+  if(filter === "today") list = list.filter(m => isToday(m));
   const box = document.getElementById("list");
-  if(!d.meetings.length){ box.innerHTML = "<p>No meetings yet.</p>"; return; }
+  if(!list.length){
+    box.innerHTML = "<p>Ahi koi meeting nathi.</p>";
+    return;
+  }
   box.innerHTML = "";
-  d.meetings.forEach(m => {
+  list.forEach(m => {
     const div = document.createElement("div");
     div.className = "card";
-    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small><small class='extra'></small></div><div class='btns'><button class='join'>Join</button><button class='edit'>Edit</button><button class='del'>Delete</button></div>";
+    div.innerHTML = "<div><b></b>" + statusBadge(m) +
+      "<small>" + m.date + " at " + m.time + "</small><small class='extra'></small></div>" +
+      "<div class='btns'><button class='join'>Join</button><button class='edit'>Edit</button><button class='del'>Delete</button></div>";
     div.querySelector("b").innerText = m.title;
     div.querySelector(".extra").innerText =
       [m.full_name, m.department, m.location].filter(Boolean).join(" | ");
@@ -1018,6 +1105,12 @@ async function load(){
     box.appendChild(div);
   });
 }
+async function load(){
+  const r = await fetch("/meetings");
+  const d = await r.json();
+  allMeetings = d.meetings;
+  render();
+}
 load();
 </script></body></html>`));
 
@@ -1033,9 +1126,13 @@ h2{color:#1e293b}
 .day{background:#fff;border-radius:12px;padding:14px 6px;text-align:center;color:#334155;min-height:52px}
 .day.head{background:#312e81;color:#fff;font-weight:600;min-height:auto}
 .day.has{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;font-weight:700}
+.day.done{background:#dcfce7;color:#166534;font-weight:700}
 .day small{display:block;font-size:10px;margin-top:4px}
 .card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0}
 .card small{color:#64748b;display:block;margin-top:4px}
+.status{display:inline-block;font-size:11px;font-weight:700;padding:3px 10px;border-radius:12px;margin-left:8px}
+.status.pending{background:#fef3c7;color:#92400e}
+.status.completed{background:#dcfce7;color:#166534}
 </style></head><body>
 <div class="wrap">
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
@@ -1046,6 +1143,10 @@ h2{color:#1e293b}
 </div>
 <script>
 if(!localStorage.getItem("email")) location.href = "/";
+function isCompleted(m){
+  const t = Date.parse((m.date || "") + "T" + (m.time || "00:00") + ":00");
+  return !isNaN(t) && t < Date.now();
+}
 fetch("/meetings").then(r => r.json()).then(d => {
   const now = new Date();
   const y = now.getFullYear(), mo = now.getMonth();
@@ -1063,7 +1164,8 @@ fetch("/meetings").then(r => r.json()).then(d => {
   for(let day = 1; day <= days; day++){
     const key = y + "-" + String(mo + 1).padStart(2, "0") + "-" + String(day).padStart(2, "0");
     const has = byDate[key];
-    grid.innerHTML += "<div class='day" + (has ? " has" : "") + "'>" + day +
+    const allDone = has && has.every(m => isCompleted(m));
+    grid.innerHTML += "<div class='day" + (has ? (allDone ? " done" : " has") : "") + "'>" + day +
       (has ? "<small>" + has.length + " meeting</small>" : "") + "</div>";
   }
   const prefix = y + "-" + String(mo + 1).padStart(2, "0");
@@ -1074,7 +1176,9 @@ fetch("/meetings").then(r => r.json()).then(d => {
   list.forEach(m => {
     const div = document.createElement("div");
     div.className = "card";
-    div.innerHTML = "<b></b><small>" + m.date + " at " + m.time + "</small>";
+    div.innerHTML = "<b></b><span class='status " +
+      (isCompleted(m) ? "completed'>Completed" : "pending'>Pending") +
+      "</span><small>" + m.date + " at " + m.time + "</small>";
     div.querySelector("b").innerText = m.title;
     box.appendChild(div);
   });
@@ -1086,23 +1190,70 @@ app.get("/join", (req, res) => res.send(`<!DOCTYPE html>
 <title>Join Meeting</title>
 <style>
 body{margin:0;font-family:'Segoe UI',Arial;background:#0f172a}
-.head{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;color:#fff}
-.head button{background:#dc2626;color:#fff;border:0;padding:10px 20px;border-radius:9px;cursor:pointer;font-weight:600}
+.head{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;color:#fff;gap:10px}
+.head button{background:#dc2626;color:#fff;border:0;padding:10px 20px;border-radius:9px;cursor:pointer;font-weight:600;flex-shrink:0}
+#aiStatus{font-size:13px;color:#a5b4fc}
 iframe{width:100%;height:calc(100vh - 58px);border:0;display:block}
 </style></head><body>
 <div class="head">
-  <b id="title">Meeting</b>
-  <button onclick="location.href='/dashboard'">Leave Meeting</button>
+  <div><b id="title">Meeting</b><div id="aiStatus">AI sambhalse, summary automatic banse</div></div>
+  <button id="leaveBtn" onclick="leave()">Leave Meeting</button>
 </div>
 <iframe id="video" allow="camera; microphone; fullscreen; display-capture; autoplay"></iframe>
 <script>
-if(!localStorage.getItem("email")) location.href = "/";
+const me = localStorage.getItem("email");
+if(!me) location.href = "/";
 const q = new URLSearchParams(location.search);
-document.getElementById("title").innerText = q.get("title") || "Meeting";
+const meetingTitle = q.get("title") || "Meeting";
+document.getElementById("title").innerText = meetingTitle;
 const room = "AIMeetingAssistantRoom" + (q.get("id") || "1");
 const name = encodeURIComponent(localStorage.getItem("name") || "Guest");
 document.getElementById("video").src =
   "https://meet.jit.si/" + room + "#userInfo.displayName=%22" + name + "%22";
+
+let transcript = "";
+let leaving = false;
+let recognition = null;
+const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+if(SpeechRecognition){
+  recognition = new SpeechRecognition();
+  recognition.lang = "gu-IN";
+  recognition.continuous = true;
+  recognition.interimResults = false;
+  recognition.onresult = e => {
+    for(let i = e.resultIndex; i < e.results.length; i++){
+      if(e.results[i].isFinal) transcript += e.results[i][0].transcript + ". ";
+    }
+    document.getElementById("aiStatus").innerText =
+      "AI sambhali rahyu che... " + transcript.length + " akshar lakhyu";
+  };
+  recognition.onend = () => { if(!leaving){ try{ recognition.start(); }catch(e){} } };
+  recognition.onerror = () => {};
+  try{ recognition.start(); }catch(e){}
+} else {
+  document.getElementById("aiStatus").innerText =
+    "Aa browser ma AI sambhalvanu nahi chale, Chrome vapro";
+}
+async function leave(){
+  leaving = true;
+  if(recognition){ try{ recognition.stop(); }catch(e){} }
+  const btn = document.getElementById("leaveBtn");
+  btn.innerText = "Summary banavi rahyu che...";
+  btn.disabled = true;
+  let notes = transcript.trim();
+  if(notes.length < 30){
+    notes = "Meeting " + meetingTitle + " puri thai. " +
+      "Aa meeting ma " + (localStorage.getItem("name") || "participant") + " hajir hata. " +
+      "Meeting ma kai khaas bolvanu nondhayu nahi, etle aa khali meeting ni mahiti che.";
+  }
+  try{
+    await fetch("/summarize", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({ email:me, title:meetingTitle, notes })
+    });
+  }catch(e){}
+  location.href = "/ai-summary";
+}
 </script></body></html>`));
 
 app.get("/participants", (req, res) => res.send(`<!DOCTYPE html>
@@ -1112,13 +1263,14 @@ app.get("/participants", (req, res) => res.send(`<!DOCTYPE html>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
 .wrap{width:94%;max-width:640px;margin:26px 0}
 h2{color:#1e293b}
-.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;display:flex;align-items:center;gap:14px}
+.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
 .avatar{width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:bold;flex-shrink:0;overflow:hidden}
 .avatar img{width:100%;height:100%;object-fit:cover}
 .card small{color:#64748b;display:block;margin-top:3px}
 .dot{width:10px;height:10px;border-radius:50%;background:#cbd5e1;display:inline-block}
 .dot.on{background:#22c55e}
 .chat{margin-left:auto;background:linear-gradient(135deg,#22c55e,#4ade80);color:#fff;border:0;padding:9px 18px;border-radius:9px;cursor:pointer}
+.delUser{background:#fee2e2;color:#dc2626;border:0;padding:9px 18px;border-radius:9px;cursor:pointer}
 .back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
 </style></head><body>
 <div class="wrap">
@@ -1148,9 +1300,17 @@ fetch("/users?me=" + encodeURIComponent(me)).then(r => r.json()).then(d => {
       (u.photo ? "<img src='" + u.photo + "'>" : (u.saved_name || u.name).charAt(0).toUpperCase()) +
       "</div><div><b></b><small>" + u.email + "</small><small><span class='dot" +
       (online(u) ? " on" : "") + "'></span> " + (online(u) ? "Online" : "Offline") +
-      "</small></div><button class='chat'>Chat</button>";
+      "</small></div><button class='chat'>Chat</button><button class='delUser'>Delete</button>";
     div.querySelector("b").innerText = u.saved_name || u.name;
-    div.querySelector("button").onclick = () => location.href = "/chats";
+    div.querySelector(".chat").onclick = () => location.href = "/chats";
+    div.querySelector(".delUser").onclick = async () => {
+      if(!confirm(u.email + " valu account delete kari dau? Pachhu nahi ave.")) return;
+      await fetch("/delete-user", {
+        method:"POST", headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({ email:u.email })
+      });
+      location.reload();
+    };
     box.appendChild(div);
   });
 });
@@ -1180,7 +1340,7 @@ button{width:100%;padding:14px;margin-top:18px;border:0;border-radius:10px;backg
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
 <div class="box">
 <h2>AI Summary</h2>
-<p>Paste your meeting notes and get a short summary.</p>
+<p>Meeting puri thaya pachhi summary automatic ahi avi jase. Joie to jaate pan notes lakhi ne banavi shako.</p>
 <label>Meeting Title</label>
 <input id="title" placeholder="Example: Project Discussion">
 <label>Meeting Notes</label>
@@ -2241,7 +2401,8 @@ function sendLocation(){
 }
 let recorder = null, chunks = [];
 function micOrSend(){
-  if(document.getElementById("text").value.trim()){ sendMsg(); return; }
+  if(document.getElementById```js
+mentById("text").value.trim()){ sendMsg(); return; }
   toggleVoice();
 }
 async function toggleVoice(){
