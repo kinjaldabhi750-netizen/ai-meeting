@@ -386,7 +386,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
     <a onclick="location.href='/schedule'">Schedule Meeting</a>
     <a onclick="location.href='/my-meetings'">My Meetings</a>
     <a onclick="location.href='/chats'">Group Chat</a>
-    <a onclick="location.href='/chats'">Participants</a>
+    <a onclick="location.href='/participants'">Participants</a>
     <a onclick="alert('AI Summary is coming soon')">AI Summary</a>
     <a onclick="alert('Settings is coming soon')">Settings</a>
     <a onclick="localStorage.clear();location.href='/'">Logout</a>
@@ -622,6 +622,49 @@ async function load(){
   });
 }
 load();
+</script></body></html>`));
+
+app.get("/participants", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Participants</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
+.wrap{width:94%;max-width:640px;margin:26px 0}
+h2{color:#1e293b}
+.card{background:#fff;border-radius:14px;padding:16px 18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;align-items:center;gap:14px}
+.avatar{width:50px;height:50px;border-radius:50%;background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;display:flex;align-items:center;justify-content:center;font-size:21px;font-weight:bold;flex-shrink:0}
+.card b{color:#1e293b}
+.card small{color:#64748b;display:block;margin-top:3px}
+.chat{margin-left:auto;background:linear-gradient(135deg,#22c55e,#4ade80);color:#fff;border:0;padding:9px 18px;border-radius:9px;cursor:pointer}
+.back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
+</style></head><body>
+<div class="wrap">
+<button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
+<h2>Participants</h2>
+<div id="list">Loading...</div>
+</div>
+<script>
+const me = localStorage.getItem("email");
+if(!me) location.href = "/";
+fetch("/users?me=" + encodeURIComponent(me))
+  .then(r => r.json())
+  .then(d => {
+    const box = document.getElementById("list");
+    const meCard = document.createElement("div");
+    meCard.className = "card";
+    meCard.innerHTML = "<div class='avatar'>" + (localStorage.getItem("name") || "?").charAt(0).toUpperCase() + "</div><div><b></b><small>" + me + " (You)</small></div>";
+    meCard.querySelector("b").innerText = localStorage.getItem("name") || "";
+    box.innerHTML = "";
+    box.appendChild(meCard);
+    d.users.forEach(u => {
+      const div = document.createElement("div");
+      div.className = "card";
+      div.innerHTML = "<div class='avatar'>" + u.name.charAt(0).toUpperCase() + "</div><div><b></b><small>" + u.email + "</small></div><button class='chat'>Chat</button>";
+      div.querySelector("b").innerText = u.name;
+      div.querySelector("button").onclick = () => location.href = "/chats";
+      box.appendChild(div);
+    });
+  });
 </script></body></html>`));
 
 app.get("/chats", (req, res) => res.send(`<!DOCTYPE html>
