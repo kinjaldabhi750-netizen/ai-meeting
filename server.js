@@ -384,7 +384,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
   <div class="menu">
     <a class="active">Dashboard</a>
     <a onclick="location.href='/schedule'">Schedule Meeting</a>
-    <a onclick="location.href='/my-meetings'">My Meetings</a>
+    <a onclick="location.href='/all-meetings'">All Meetings</a>
     <a onclick="location.href='/chats'">Group Chat</a>
     <a onclick="location.href='/participants'">Participants</a>
     <a onclick="alert('AI Summary is coming soon')">AI Summary</a>
@@ -429,7 +429,7 @@ body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#ee
 
   <div class="quick">
     <button onclick="location.href='/schedule'">Create Meeting</button>
-    <button onclick="alert('Join Meeting is coming soon')">Join Meeting</button>
+    <button onclick="location.href='/all-meetings'">Join Meeting</button>
     <button onclick="location.href='/schedule'">Schedule</button>
     <button onclick="location.href='/chats'">Chat</button>
   </div>
@@ -463,7 +463,7 @@ fetch("/meetings")
       div.className = "meeting";
       div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small></div><button class='join'>Join</button>";
       div.querySelector("b").innerText = m.title;
-      div.querySelector("button").onclick = () => alert("Join Meeting is coming soon");
+      div.querySelector("button").onclick = () => location.href = "/join?id=" + m.id + "&title=" + encodeURIComponent(m.title);
       box.appendChild(div);
     });
   });
@@ -577,9 +577,9 @@ async function save(){
 }
 </script></body></html>`));
 
-app.get("/my-meetings", (req, res) => res.send(`<!DOCTYPE html>
+app.get("/all-meetings", (req, res) => res.send(`<!DOCTYPE html>
 <html><head><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>My Meetings</title>
+<title>All Meetings</title>
 <style>
 body{margin:0;font-family:'Segoe UI',Arial;background:linear-gradient(135deg,#eef2ff,#fdf4ff);display:flex;justify-content:center}
 .wrap{width:94%;max-width:640px;margin:26px 0}
@@ -587,12 +587,13 @@ h2{color:#1e293b}
 .card{background:#fff;border-radius:14px;padding:18px;margin:12px 0;box-shadow:0 4px 14px rgba(0,0,0,.05);display:flex;justify-content:space-between;align-items:center}
 .card b{color:#1e293b}
 .card small{color:#64748b;display:block;margin-top:4px}
+.join{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:9px 16px;border-radius:9px;cursor:pointer;margin-right:8px}
 .del{background:#fee2e2;color:#dc2626;border:0;padding:9px 16px;border-radius:9px;cursor:pointer}
 .back{background:linear-gradient(135deg,#6366f1,#a855f7);color:#fff;border:0;padding:12px 22px;border-radius:10px;cursor:pointer}
 </style></head><body>
 <div class="wrap">
 <button class="back" onclick="location.href='/dashboard'">Back to Dashboard</button>
-<h2>My Meetings</h2>
+<h2>All Meetings</h2>
 <div id="list">Loading...</div>
 </div>
 <script>
@@ -606,11 +607,13 @@ async function load(){
   d.meetings.forEach(m => {
     const div = document.createElement("div");
     div.className = "card";
-    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small><small class='extra'></small></div><button class='del'>Delete</button>";
+    div.innerHTML = "<div><b></b><small>" + m.date + " at " + m.time + "</small><small class='extra'></small></div><div><button class='join'>Join</button><button class='del'>Delete</button></div>";
     div.querySelector("b").innerText = m.title;
     div.querySelector(".extra").innerText =
       [m.full_name, m.department, m.location].filter(Boolean).join(" | ");
-    div.querySelector("button").onclick = async () => {
+    div.querySelector(".join").onclick = () =>
+      location.href = "/join?id=" + m.id + "&title=" + encodeURIComponent(m.title);
+    div.querySelector(".del").onclick = async () => {
       await fetch("/delete-meeting", {
         method:"POST",
         headers:{"Content-Type":"application/json"},
@@ -622,6 +625,32 @@ async function load(){
   });
 }
 load();
+</script></body></html>`));
+
+app.get("/join", (req, res) => res.send(`<!DOCTYPE html>
+<html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Join Meeting</title>
+<style>
+body{margin:0;font-family:'Segoe UI',Arial;background:#0f172a}
+.head{display:flex;justify-content:space-between;align-items:center;padding:12px 18px;color:#fff}
+.head b{font-size:17px}
+.head button{background:#dc2626;color:#fff;border:0;padding:10px 20px;border-radius:9px;cursor:pointer;font-weight:600}
+iframe{width:100%;height:calc(100vh - 58px);border:0;display:block}
+</style></head><body>
+<div class="head">
+  <b id="title">Meeting</b>
+  <button onclick="location.href='/dashboard'">Leave Meeting</button>
+</div>
+<iframe id="video" allow="camera; microphone; fullscreen; display-capture; autoplay"></iframe>
+<script>
+if(!localStorage.getItem("email")) location.href = "/";
+const q = new URLSearchParams(location.search);
+const id = q.get("id") || "1";
+document.getElementById("title").innerText = q.get("title") || "Meeting";
+const room = "AIMeetingAssistantRoom" + id;
+const name = encodeURIComponent(localStorage.getItem("name") || "Guest");
+document.getElementById("video").src =
+  "https://meet.jit.si/" + room + "#userInfo.displayName=%22" + name + "%22";
 </script></body></html>`));
 
 app.get("/participants", (req, res) => res.send(`<!DOCTYPE html>
